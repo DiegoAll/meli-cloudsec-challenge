@@ -1,0 +1,11 @@
+project_id = "project-2a03a444-1034-4078-a25"
+region     = "us-east1"
+zone       = "us-east1-b"
+name       = "vuln-tracker"
+
+# Tu IP pública para kubectl (curl -s https://ifconfig.me). Vacío = solo IAM.
+# authorized_networks = [
+#   { cidr = "203.0.113.10/32", name = "casa" },
+# ]
+
+spot = true
