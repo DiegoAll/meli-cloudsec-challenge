@@ -1,6 +1,7 @@
 # Modelo de red: todo denegado por defecto y se abre solo lo necesario.
 #
 #   Balanceador de Google ──▶ api:8080 ──▶ db:5432
+#                              ├──▶ cache:6379 (Valkey)
 #                              └──▶ Internet:443 (API de NIST NVD)
 #
 # Requiere Dataplane V2 en el clúster (ver deploy/terraform/cluster/gke.tf).
@@ -59,7 +60,7 @@ spec:
       ports:
         - { protocol: TCP, port: 8080 }
 ---
-# 4. api: salida hacia la base de datos y hacia Internet por 443 (NIST NVD).
+# 4. api: salida hacia la base de datos, la caché y hacia Internet por 443 (NIST NVD).
 #    Se excluyen las redes privadas y el metadata server.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -78,6 +79,12 @@ spec:
               app.kubernetes.io/component: db
       ports:
         - { protocol: TCP, port: 5432 }
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: cache
+      ports:
+        - { protocol: TCP, port: 6379 }
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
@@ -110,3 +117,22 @@ spec:
               app.kubernetes.io/component: migrate
       ports:
         - { protocol: TCP, port: 5432 }
+---
+# 6. cache: entrada solo desde la api. Valkey no necesita salida (no hay regla de egress).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cache-ingress-from-api
+  namespace: vuln-tracker
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: cache
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: api
+      ports:
+        - { protocol: TCP, port: 6379 }
