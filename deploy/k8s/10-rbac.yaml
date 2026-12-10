@@ -1,0 +1,21 @@
+# Una ServiceAccount por componente, sin permisos sobre la API de Kubernetes
+# (no hay Role ni RoleBinding) y sin montar el token en los pods.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: api
+  namespace: vuln-tracker
+  labels:
+    app.kubernetes.io/name: vuln-tracker
+    app.kubernetes.io/component: api
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: db
+  namespace: vuln-tracker
+  labels:
+    app.kubernetes.io/name: vuln-tracker
+    app.kubernetes.io/component: db
+automountServiceAccountToken: false
