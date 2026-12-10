@@ -1,0 +1,12 @@
+# Namespace con Pod Security Standards en "restricted":
+# el API server rechaza cualquier pod que corra como root, pida privilegios o capacidades.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vuln-tracker
+  labels:
+    app.kubernetes.io/part-of: vuln-tracker
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
