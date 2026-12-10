@@ -1,0 +1,3 @@
+project_id        = "project-2a03a444-1034-4078-a25"
+region            = "us-east1"
+state_bucket_name = "project-2a03a444-1034-4078-a25-tfstate"

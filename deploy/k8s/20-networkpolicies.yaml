@@ -1,0 +1,138 @@
+# Modelo de red: todo denegado por defecto y se abre solo lo necesario.
+#
+#   Balanceador de Google ──▶ api:8080 ──▶ db:5432
+#                              ├──▶ cache:6379 (Valkey)
+#                              └──▶ Internet:443 (API de NIST NVD)
+#
+# Requiere Dataplane V2 en el clúster (ver deploy/terraform/cluster/gke.tf).
+
+# 1. Denegar todo el tráfico de entrada y salida del namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: vuln-tracker
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# 2. Resolución DNS para todos los pods.
+#    GKE usa NodeLocal DNSCache: las consultas van primero al pod node-local-dns del mismo nodo
+#    y este reenvía a kube-dns. Se permiten ambos destinos, solo en el puerto 53.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: vuln-tracker
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchExpressions:
+              - key: k8s-app
+                operator: In
+                values: [kube-dns, node-local-dns]
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# 3. api: entrada solo desde el balanceador y los health checks de Google.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-ingress-from-lb
+  namespace: vuln-tracker
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: api
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        # Rangos de los Google Front Ends y health checks del balanceador HTTP(S).
+        - ipBlock: { cidr: 35.191.0.0/16 }
+        - ipBlock: { cidr: 130.211.0.0/22 }
+      ports:
+        - { protocol: TCP, port: 8080 }
+---
+# 4. api: salida hacia la base de datos, la caché y hacia Internet por 443 (NIST NVD).
+#    Se excluyen las redes privadas y el metadata server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-egress
+  namespace: vuln-tracker
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: api
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: db
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: cache
+      ports:
+        - { protocol: TCP, port: 6379 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.169.254/32
+      ports:
+        - { protocol: TCP, port: 443 }
+---
+# 5. db: entrada solo desde la api (y del Job de migraciones, cuando exista).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-ingress-from-api
+  namespace: vuln-tracker
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: db
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: migrate
+      ports:
+        - { protocol: TCP, port: 5432 }
+---
+# 6. cache: entrada solo desde la api. Valkey no necesita salida (no hay regla de egress).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cache-ingress-from-api
+  namespace: vuln-tracker
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: cache
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: api
+      ports:
+        - { protocol: TCP, port: 6379 }
