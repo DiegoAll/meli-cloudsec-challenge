@@ -1,0 +1,133 @@
+# Valkey como caché compartida entre las réplicas de la API (ADR-012): conteos de NVD con TTL,
+# candado distribuido contra la estampida de caché y limitador de peticiones hacia NVD.
+# Es una caché: no hay persistencia. Si el pod se reinicia, la API vuelve a consultar NVD.
+#
+# Imagen: Docker Hardened Image de Valkey copiada a nuestro Artifact Registry con el mismo
+# digest del origen (ver docs/COMMANDS.md). Corre como nonroot (UID 65532).
+#
+# El Secret "cache-credentials" no se versiona; se crea desde la terminal. La misma contraseña
+# queda en dos llaves: VALKEY_PASSWORD (para la API y las probes) y auth.conf (para el servidor):
+#   PW="$(openssl rand -hex 24)" && kubectl create secret generic cache-credentials -n vuln-tracker \
+#     --from-literal=VALKEY_PASSWORD="$PW" \
+#     --from-literal=auth.conf="requirepass $PW" && unset PW
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cache-config
+  namespace: vuln-tracker
+  labels:
+    app.kubernetes.io/name: vuln-tracker
+    app.kubernetes.io/component: cache
+data:
+  valkey.conf: |
+    # La contraseña viene del Secret montado como archivo, no de la línea de comandos
+    # (los argumentos del proceso son visibles en /proc).
+    include /etc/valkey/secret/auth.conf
+    bind * -::*
+    port 6379
+    dir /data
+    # Sin persistencia: es una caché.
+    save ""
+    appendonly no
+    # Límite de memoria por debajo del límite del contenedor; se descartan las llaves menos usadas.
+    maxmemory 96mb
+    maxmemory-policy allkeys-lru
+    # Comandos administrativos deshabilitados: la API no los necesita.
+    rename-command CONFIG ""
+    rename-command DEBUG ""
+    rename-command FLUSHALL ""
+    rename-command FLUSHDB ""
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cache
+  namespace: vuln-tracker
+  labels:
+    app.kubernetes.io/name: vuln-tracker
+    app.kubernetes.io/component: cache
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: vuln-tracker
+    app.kubernetes.io/component: cache
+  ports:
+    - { name: valkey, port: 6379, targetPort: valkey }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cache
+  namespace: vuln-tracker
+  labels:
+    app.kubernetes.io/name: vuln-tracker
+    app.kubernetes.io/component: cache
+spec:
+  replicas: 1
+  # Una sola réplica sin datos persistentes: se reemplaza el pod completo.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vuln-tracker
+      app.kubernetes.io/component: cache
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vuln-tracker
+        app.kubernetes.io/component: cache
+    spec:
+      serviceAccountName: cache
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532 # usuario nonroot de la imagen DHI
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: valkey
+          # Fijada por digest (política de imágenes base, SECURITY.md §2). El tag es solo referencia legible.
+          image: us-east1-docker.pkg.dev/project-2a03a444-1034-4078-a25/vuln-tracker/valkey:9.2@sha256:591c4733d2b0d79922327cdfdbe6769922ce9ac5d89cc5b768835824a90a1968
+          # Se conserva el entrypoint de la imagen (tini) y solo se indica el archivo de configuración.
+          args: ["valkey-server", "/etc/valkey/valkey.conf"]
+          ports:
+            - { name: valkey, containerPort: 6379 }
+          env:
+            # valkey-cli lee la contraseña de esta variable: no aparece en los argumentos de la probe.
+            - name: VALKEYCLI_AUTH
+              valueFrom:
+                secretKeyRef: { name: cache-credentials, key: VALKEY_PASSWORD }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "valkey-cli ping | grep -q PONG"]
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket: { port: valkey }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 128Mi }
+          volumeMounts:
+            - { name: config, mountPath: /etc/valkey/valkey.conf, subPath: valkey.conf, readOnly: true }
+            - { name: secret, mountPath: /etc/valkey/secret, readOnly: true }
+            # Directorio de trabajo escribible con el sistema de archivos raíz en solo lectura.
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: config
+          configMap: { name: cache-config }
+        - name: secret
+          secret:
+            secretName: cache-credentials
+            items:
+              - { key: auth.conf, path: auth.conf }
+            defaultMode: 0440
+        - name: data
+          emptyDir: { sizeLimit: 64Mi }
