@@ -16,6 +16,8 @@ spec:
   policyTypes: [Ingress, Egress]
 ---
 # 2. Resolución DNS para todos los pods.
+#    GKE usa NodeLocal DNSCache: las consultas van primero al pod node-local-dns del mismo nodo
+#    y este reenvía a kube-dns. Se permiten ambos destinos, solo en el puerto 53.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -30,8 +32,10 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: kube-system
           podSelector:
-            matchLabels:
-              k8s-app: kube-dns
+            matchExpressions:
+              - key: k8s-app
+                operator: In
+                values: [kube-dns, node-local-dns]
       ports:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
