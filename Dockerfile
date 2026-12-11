@@ -3,7 +3,7 @@
 
 # La etapa de build corre en la plataforma de quien compila y genera el binario para la plataforma destino
 # (por defecto la del host; en el pipeline, linux/amd64 como los nodos de GKE).
-FROM --platform=$BUILDPLATFORM golang:1.27.2-alpine@sha256:f92b6ef800e499660581efdabdf25d9d817a9d124eaf900924f0504e7e27e12d AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS build
 
 ARG TARGETOS
 ARG TARGETARCH
