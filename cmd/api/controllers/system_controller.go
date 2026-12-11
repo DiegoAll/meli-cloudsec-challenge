@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -16,11 +17,13 @@ type HealthChecker interface {
 }
 
 type SystemController struct {
+	logger   *slog.Logger
 	checkers []HealthChecker
 }
 
-func NewSystemController(checkers ...HealthChecker) *SystemController {
+func NewSystemController(logger *slog.Logger, checkers ...HealthChecker) *SystemController {
 	return &SystemController{
+		logger:   logger,
 		checkers: checkers,
 	}
 }
@@ -35,7 +38,9 @@ func (sc *SystemController) Liveness(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	utils.WriteJSON(w, http.StatusOK, response)
+	if err := utils.WriteJSON(w, http.StatusOK, response); err != nil {
+		sc.logger.Error("Error al escribir la respuesta de liveness", "error", err)
+	}
 }
 
 // Readiness indica si la API puede atender tráfico. Si una dependencia falla, Kubernetes deja de
@@ -56,18 +61,19 @@ func (sc *SystemController) Readiness(w http.ResponseWriter, r *http.Request) {
 		checks[checker.Name()] = "ok"
 	}
 
-	if !ready {
-		utils.WriteJSON(w, http.StatusServiceUnavailable, utils.JSONResponse{
-			Error:   true,
-			Message: "Servicio no está listo",
-			Data:    checks,
-		})
-		return
-	}
-
-	utils.WriteJSON(w, http.StatusOK, utils.JSONResponse{
+	status := http.StatusOK
+	response := utils.JSONResponse{
 		Error:   false,
 		Message: "Servicio listo",
 		Data:    checks,
-	})
+	}
+	if !ready {
+		status = http.StatusServiceUnavailable
+		response.Error = true
+		response.Message = "Servicio no está listo"
+	}
+
+	if err := utils.WriteJSON(w, status, response); err != nil {
+		sc.logger.Error("Error al escribir la respuesta de readiness", "error", err)
+	}
 }

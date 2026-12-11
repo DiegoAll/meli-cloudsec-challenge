@@ -3,10 +3,15 @@ package controllers
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
+
+// testLogger descarta la salida para no ensuciar el resultado de las pruebas.
+var testLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 type fakeChecker struct {
 	name string
@@ -17,7 +22,7 @@ func (f fakeChecker) Name() string                    { return f.name }
 func (f fakeChecker) Check(ctx context.Context) error { return f.err }
 
 func TestLiveness(t *testing.T) {
-	sc := NewSystemController()
+	sc := NewSystemController(testLogger)
 	w := httptest.NewRecorder()
 
 	sc.Liveness(w, httptest.NewRequest(http.MethodGet, "/health/live", nil))
@@ -40,7 +45,7 @@ func TestReadiness(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sc := NewSystemController(tt.checkers...)
+			sc := NewSystemController(testLogger, tt.checkers...)
 			w := httptest.NewRecorder()
 
 			sc.Readiness(w, httptest.NewRequest(http.MethodGet, "/health/ready", nil))

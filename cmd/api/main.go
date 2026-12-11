@@ -32,7 +32,7 @@ func main() {
 	}
 
 	// Inicialización de controladores
-	systemController := controllers.NewSystemController()
+	systemController := controllers.NewSystemController(log)
 
 	app := &application{
 		config:           config,
