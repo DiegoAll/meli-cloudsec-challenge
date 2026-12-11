@@ -9,7 +9,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/config"
@@ -17,6 +19,12 @@ import (
 
 // Severidades de CVSS v3 que acepta el filtro cvssV3Severity de NVD.
 var Severities = []string{"CRITICAL", "HIGH", "MEDIUM", "LOW"}
+
+// SeverityUnknown agrupa los CVEs sin métrica CVSS v3 (solo v2, solo v4 o sin métricas).
+const SeverityUnknown = "UNKNOWN"
+
+// Formato de un identificador CVE: CVE-AAAA-NNNN, con 4 a 19 dígitos en la parte final.
+var cveIDPattern = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,19}$`)
 
 // Tamaño máximo de una respuesta de NVD (OWASP API10: consumo inseguro de APIs).
 const maxResponseBytes = 5 << 20 // 5 MB
@@ -27,6 +35,8 @@ const maxAttempts = 3
 var (
 	ErrNVDUnavailable  = errors.New("NVD no disponible")
 	ErrInvalidSeverity = errors.New("severidad no válida")
+	ErrInvalidCVEID    = errors.New("identificador de CVE no válido")
+	ErrCVENotFound     = errors.New("el CVE no existe en NVD")
 
 	errRetryable = errors.New("error transitorio")
 )
@@ -36,6 +46,13 @@ var (
 type Client interface {
 	CountTotal(ctx context.Context) (int, error)
 	CountBySeverity(ctx context.Context, severity string) (int, error)
+	GetCVE(ctx context.Context, cveID string) (*CVEInfo, error)
+}
+
+// CVEInfo es lo que vuln-tracker necesita de un CVE: su identificador y su severidad CVSS v3.
+type CVEInfo struct {
+	ID       string
+	Severity string
 }
 
 type NVDClient struct {
@@ -77,6 +94,66 @@ func (c *NVDClient) CountBySeverity(ctx context.Context, severity string) (int, 
 	params.Set("resultsPerPage", "1")
 
 	return c.count(ctx, params)
+}
+
+// GetCVE busca un CVE por su identificador y devuelve su severidad CVSS v3.
+// El identificador se valida antes de llamar a NVD (OWASP API7): nunca se envía texto arbitrario.
+func (c *NVDClient) GetCVE(ctx context.Context, cveID string) (*CVEInfo, error) {
+	id, err := ValidateCVEID(cveID)
+	if err != nil {
+		return nil, err
+	}
+
+	params := url.Values{}
+	params.Set("cveId", id)
+
+	var response CVEResponse
+	if err := c.get(ctx, params, &response); err != nil {
+		return nil, err
+	}
+
+	if response.TotalResults == 0 || len(response.Vulnerabilities) == 0 {
+		return nil, fmt.Errorf("%w: %s", ErrCVENotFound, id)
+	}
+
+	return &CVEInfo{
+		ID:       response.Vulnerabilities[0].CVE.ID,
+		Severity: severityOf(response.Vulnerabilities[0].CVE.Metrics),
+	}, nil
+}
+
+// ValidateCVEID normaliza (mayúsculas, sin espacios) y valida el formato de un identificador CVE.
+func ValidateCVEID(cveID string) (string, error) {
+	id := strings.ToUpper(strings.TrimSpace(cveID))
+	if !cveIDPattern.MatchString(id) {
+		return "", fmt.Errorf("%w: %q", ErrInvalidCVEID, cveID)
+	}
+	return id, nil
+}
+
+// severityOf aplica la prioridad CVSS v3.1 → v3.0, prefiriendo la métrica de NVD (Primary).
+// Sin métrica v3 el CVE queda como UNKNOWN, igual que en el conteo por severidad.
+func severityOf(metrics Metrics) string {
+	for _, list := range [][]CVSSMetric{metrics.CVSSMetricV31, metrics.CVSSMetricV30} {
+		if severity := pickSeverity(list); severity != "" {
+			return severity
+		}
+	}
+	return SeverityUnknown
+}
+
+func pickSeverity(list []CVSSMetric) string {
+	for _, m := range list {
+		if m.Type == "Primary" && isValidSeverity(m.CVSSData.BaseSeverity) {
+			return m.CVSSData.BaseSeverity
+		}
+	}
+	for _, m := range list {
+		if isValidSeverity(m.CVSSData.BaseSeverity) {
+			return m.CVSSData.BaseSeverity
+		}
+	}
+	return ""
 }
 
 func (c *NVDClient) count(ctx context.Context, params url.Values) (int, error) {

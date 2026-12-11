@@ -190,3 +190,87 @@ func TestParseRetryAfter(t *testing.T) {
 		}
 	}
 }
+
+func TestGetCVE(t *testing.T) {
+	tests := []struct {
+		name         string
+		body         string
+		wantSeverity string
+		wantErr      error
+	}{
+		{
+			name:         "v3.1 de NVD (Primary)",
+			body:         `{"totalResults":1,"vulnerabilities":[{"cve":{"id":"CVE-2024-3094","metrics":{"cvssMetricV31":[{"type":"Secondary","cvssData":{"baseSeverity":"HIGH"}},{"type":"Primary","cvssData":{"baseSeverity":"CRITICAL"}}]}}}]}`,
+			wantSeverity: "CRITICAL",
+		},
+		{
+			name:         "solo v3.1 de otra fuente (Secondary)",
+			body:         `{"totalResults":1,"vulnerabilities":[{"cve":{"id":"CVE-2024-3094","metrics":{"cvssMetricV31":[{"type":"Secondary","cvssData":{"baseSeverity":"HIGH"}}]}}}]}`,
+			wantSeverity: "HIGH",
+		},
+		{
+			name:         "solo v3.0",
+			body:         `{"totalResults":1,"vulnerabilities":[{"cve":{"id":"CVE-2024-3094","metrics":{"cvssMetricV30":[{"type":"Primary","cvssData":{"baseSeverity":"MEDIUM"}}]}}}]}`,
+			wantSeverity: "MEDIUM",
+		},
+		{
+			name:         "sin métricas v3",
+			body:         `{"totalResults":1,"vulnerabilities":[{"cve":{"id":"CVE-2024-3094","metrics":{}}}]}`,
+			wantSeverity: SeverityUnknown,
+		},
+		{
+			name:    "no existe en NVD",
+			body:    `{"totalResults":0,"vulnerabilities":[]}`,
+			wantErr: ErrCVENotFound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestClient(t, "", func(w http.ResponseWriter, r *http.Request) {
+				if got := r.URL.Query().Get("cveId"); got != "CVE-2024-3094" {
+					t.Errorf("cveId = %q, se esperaba CVE-2024-3094", got)
+				}
+				w.Write([]byte(tt.body))
+			})
+
+			info, err := client.GetCVE(context.Background(), "cve-2024-3094 ") // Se normaliza a mayúsculas y sin espacios
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("error = %v, se esperaba %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("error inesperado: %v", err)
+			}
+			if info.Severity != tt.wantSeverity || info.ID != "CVE-2024-3094" {
+				t.Errorf("info = %+v, se esperaba severidad %s", info, tt.wantSeverity)
+			}
+		})
+	}
+}
+
+func TestGetCVEIdentificadorInvalido(t *testing.T) {
+	invalidos := []string{
+		"",
+		"CVE-2024-123",                  // menos de 4 dígitos
+		"CVE-24-3094",                   // año incompleto
+		"2024-3094",                     // sin prefijo
+		"CVE-2024-3094&apiKey=x",        // intento de inyectar parámetros
+		"CVE-2024-3094/../../otra-ruta", // intento de cambiar la ruta
+		"https://evil.example.com",      // intento de SSRF
+	}
+
+	llamado := false
+	client := newTestClient(t, "", func(w http.ResponseWriter, r *http.Request) { llamado = true })
+
+	for _, id := range invalidos {
+		if _, err := client.GetCVE(context.Background(), id); !errors.Is(err, ErrInvalidCVEID) {
+			t.Errorf("GetCVE(%q): error = %v, se esperaba ErrInvalidCVEID", id, err)
+		}
+	}
+	if llamado {
+		t.Error("no se debe llamar a NVD con un identificador inválido")
+	}
+}
