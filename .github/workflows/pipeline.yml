@@ -50,8 +50,8 @@ env:
   GKE_ZONE: us-east1-b
   IMAGE_NAME: api
   # Versiones fijadas de las herramientas (se actualizan de forma explícita, nunca "latest").
-  GOSEC_VERSION: v2.21.4
-  GOVULNCHECK_VERSION: v1.1.3
+  GOSEC_VERSION: v2.30.0
+  GOVULNCHECK_VERSION: v1.9.0
   GITLEAKS_IMAGE: zricethezav/gitleaks:v8.21.2
   HADOLINT_IMAGE: hadolint/hadolint:v2.12.0
   SYFT_IMAGE: anchore/syft:v1.17.0
@@ -86,7 +86,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - name: Formato (gofmt)
@@ -95,7 +95,7 @@ jobs:
         run: go vet ./...
       - name: Pruebas con detector de carreras y cobertura
         run: go test -race -coverprofile=coverage.out ./...
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: coverage
           path: coverage.out
@@ -111,14 +111,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - name: gosec
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}
           gosec -fmt sarif -out gosec.sarif -stdout -verbose=text ./...
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: sarif-gosec
@@ -133,23 +133,24 @@ jobs:
     permissions:
       contents: read
       security-events: write
+      actions: read # CodeQL consulta los datos de la ejecución del workflow
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - uses: github/codeql-action/init@v3
+      - uses: github/codeql-action/init@v4
         with:
           languages: go
           build-mode: autobuild
           queries: security-extended
       # En repositorios privados sin GitHub Code Security no se pueden subir los resultados a la
       # pestaña Security: se guardan como artefacto SARIF.
-      - uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@v4
         with:
           upload: never
           output: codeql-results
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: sarif-codeql
@@ -166,7 +167,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       # Solo falla por vulnerabilidades en código que la aplicación realmente invoca.
@@ -201,7 +202,7 @@ jobs:
       - name: hadolint (Dockerfile)
         if: hashFiles('Dockerfile') != ''
         run: docker run --rm -i "$HADOLINT_IMAGE" hadolint --failure-threshold warning - < Dockerfile
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Checkov (Terraform, Kubernetes, Helm y Dockerfile)
@@ -212,7 +213,7 @@ jobs:
             --framework terraform kubernetes helm dockerfile \
             --output cli --output sarif --output-file-path console,checkov.sarif \
             --compact --quiet --soft-fail
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: sarif-checkov
@@ -245,12 +246,12 @@ jobs:
       # Falla con vulnerabilidades de severidad alta o crítica que ya tengan corrección disponible.
       - name: Vulnerabilidades del SBOM (Grype)
         run: docker run --rm -v "$PWD:/work" "$GRYPE_IMAGE" sbom:/work/sbom.spdx.json --only-fixed --fail-on high
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: sbom
           path: sbom.spdx.json
       # Se construye una sola vez: la misma imagen escaneada es la que se publica.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: image
@@ -280,10 +281,10 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@v2
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           name: image
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           name: sbom
       - name: Push a Artifact Registry

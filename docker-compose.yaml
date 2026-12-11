@@ -1,0 +1,59 @@
+# Entorno local de vuln-tracker. Variables en .env (plantilla: .env.example).
+#
+#   docker compose up -d --build
+#   docker compose down
+#
+# Sin no-new-privileges en local: el Docker de snap cambia de perfil de AppArmor al ejecutar el
+# contenedor y esa opción lo impide. En el clúster sí aplica (allowPrivilegeEscalation: false).
+
+name: vuln-tracker
+
+services:
+  db:
+    image: postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+    user: "70:70"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    read_only: true
+    tmpfs:
+      - /var/run/postgresql:mode=1777
+      - /tmp:mode=1777
+    cap_drop: [ALL]
+    ports:
+      - "127.0.0.1:5433:5432" # 5432 lo usa otro proyecto local
+
+  cache:
+    # Requiere: gcloud auth configure-docker us-east1-docker.pkg.dev
+    image: us-east1-docker.pkg.dev/project-2a03a444-1034-4078-a25/vuln-tracker/valkey:9.2@sha256:591c4733d2b0d79922327cdfdbe6769922ce9ac5d89cc5b768835824a90a1968
+    user: "65532:65532"
+    command: ["valkey-server", "--requirepass", "${VALKEY_PASSWORD}", "--save", "", "--appendonly", "no", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
+    read_only: true
+    tmpfs:
+      - /data:mode=1777
+    cap_drop: [ALL]
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  api:
+    build: .
+    image: vuln-tracker-api:local
+    environment:
+      API_PORT: ${API_PORT:-8080}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    read_only: true
+    cap_drop: [ALL]
+    ports:
+      - "127.0.0.1:8088:${API_PORT:-8080}" # 8080 lo usa otro proyecto local
+    restart: on-failure
+    depends_on:
+      - db
+      - cache
+
+volumes:
+  pgdata:

@@ -1,0 +1,15 @@
+# Solo el código Go entra al contexto de build
+.git
+.github
+.env
+.env.*
+docs
+deploy
+z-notes
+phi.md
+*.md
+bin
+*.out
+coverage.*
+docker-compose.yaml
+Dockerfile
