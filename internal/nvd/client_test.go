@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/config"
 )
@@ -20,7 +22,10 @@ func newTestClient(t *testing.T, apiKey string, handler http.HandlerFunc) *NVDCl
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	return NewNVDClient(config.NVDConfig{BaseURL: server.URL, APIKey: apiKey, Timeout: 5}, testLogger)
+	client := NewNVDClient(config.NVDConfig{BaseURL: server.URL, APIKey: apiKey, Timeout: 5}, testLogger)
+	client.baseDelay = time.Millisecond // Esperas cortas para que las pruebas no tarden
+	client.maxRetryWait = 5 * time.Millisecond
+	return client
 }
 
 func TestCountBySeverity(t *testing.T) {
@@ -98,5 +103,90 @@ func TestErroresDeNVD(t *testing.T) {
 				t.Errorf("error = %v, se esperaba ErrNVDUnavailable", err)
 			}
 		})
+	}
+}
+
+func TestReintentos(t *testing.T) {
+	tests := []struct {
+		name       string
+		statuses   []int // Respuesta de cada intento; el último se repite
+		retryAfter string
+		wantCalls  int32
+		wantErr    bool
+	}{
+		{name: "503 y luego éxito", statuses: []int{503, 200}, wantCalls: 2},
+		{name: "429 con Retry-After y luego éxito", statuses: []int{429, 200}, retryAfter: "1", wantCalls: 2},
+		{name: "503 en todos los intentos", statuses: []int{503}, wantCalls: maxAttempts, wantErr: true},
+		{name: "403 no se reintenta", statuses: []int{403}, wantCalls: 1, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var calls int32
+			client := newTestClient(t, "", func(w http.ResponseWriter, r *http.Request) {
+				n := atomic.AddInt32(&calls, 1)
+				status := tt.statuses[len(tt.statuses)-1]
+				if int(n) <= len(tt.statuses) {
+					status = tt.statuses[n-1]
+				}
+				if status != http.StatusOK {
+					if tt.retryAfter != "" {
+						w.Header().Set("Retry-After", tt.retryAfter)
+					}
+					w.WriteHeader(status)
+					return
+				}
+				w.Write([]byte(`{"totalResults":10}`))
+			})
+
+			_, err := client.CountTotal(context.Background())
+			if tt.wantErr != (err != nil) {
+				t.Fatalf("error = %v, se esperaba error: %v", err, tt.wantErr)
+			}
+			if got := atomic.LoadInt32(&calls); got != tt.wantCalls {
+				t.Errorf("llamadas = %d, se esperaban %d", got, tt.wantCalls)
+			}
+		})
+	}
+}
+
+func TestReintentoCanceladoPorContexto(t *testing.T) {
+	client := newTestClient(t, "", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+	client.baseDelay = time.Second // La espera es más larga que el contexto
+	client.maxRetryWait = time.Second
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	_, err := client.CountTotal(ctx)
+	if !errors.Is(err, ErrNVDUnavailable) {
+		t.Errorf("error = %v, se esperaba ErrNVDUnavailable", err)
+	}
+	if time.Since(start) > 500*time.Millisecond {
+		t.Error("la cancelación del contexto debe cortar la espera del reintento")
+	}
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	future := time.Now().Add(10 * time.Second).UTC().Format(http.TimeFormat)
+
+	tests := []struct {
+		value   string
+		wantMin time.Duration
+		wantMax time.Duration
+	}{
+		{value: "", wantMin: 0, wantMax: 0},
+		{value: "2", wantMin: 2 * time.Second, wantMax: 2 * time.Second},
+		{value: "-1", wantMin: 0, wantMax: 0},
+		{value: "abc", wantMin: 0, wantMax: 0},
+		{value: future, wantMin: 8 * time.Second, wantMax: 10 * time.Second},
+	}
+
+	for _, tt := range tests {
+		got := parseRetryAfter(tt.value)
+		if got < tt.wantMin || got > tt.wantMax {
+			t.Errorf("parseRetryAfter(%q) = %v, se esperaba entre %v y %v", tt.value, got, tt.wantMin, tt.wantMax)
+		}
 	}
 }
