@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/DiegoAll/meli-cloudsec-challenge/cmd/api/controllers"
+	"github.com/DiegoAll/meli-cloudsec-challenge/internal/cache"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/config"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/nvd"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/pkg/logger"
@@ -37,11 +38,28 @@ func main() {
 	// Clientes externos
 	nvdClient := nvd.NewNVDClient(config.NVDConfig, log)
 
-	// Inicialización de servicios
-	vulnService := services.NewDefaultVulnerabilityService(nvdClient, log)
+	valkeyClient, err := cache.NewValkeyClient(config.CacheConfig)
+	if err != nil {
+		log.Error("Error al conectar con Valkey", "error", err)
+		os.Exit(1)
+	}
 
-	// Inicialización de controladores
-	systemController := controllers.NewSystemController(log)
+	locker, err := cache.NewValkeyLocker(config.CacheConfig)
+	if err != nil {
+		log.Error("Error al crear el candado en Valkey", "error", err)
+		valkeyClient.Close()
+		os.Exit(1)
+	}
+
+	summaryCache := cache.NewValkeyCache(valkeyClient)
+
+	// Inicialización de servicios: el servicio con caché envuelve al que consulta NVD
+	nvdService := services.NewDefaultVulnerabilityService(nvdClient, log)
+	summaryTTL := time.Duration(config.CacheConfig.SummaryTTL) * time.Second
+	vulnService := services.NewCachedVulnerabilityService(nvdService, summaryCache, locker, summaryTTL, log)
+
+	// Inicialización de controladores (Valkey participa en el readiness)
+	systemController := controllers.NewSystemController(log, summaryCache)
 	vulnerabilityController := controllers.NewVulnerabilityController(vulnService, log)
 
 	app := &application{
@@ -51,7 +69,13 @@ func main() {
 		vulnerabilityController: vulnerabilityController,
 	}
 
-	if err := app.serve(); err != nil {
+	err = app.serve()
+
+	// Las conexiones a Valkey se cierran después del apagado ordenado del servidor
+	locker.Close()
+	valkeyClient.Close()
+
+	if err != nil {
 		log.Error("Error en el servidor", "error", err)
 		os.Exit(1)
 	}
