@@ -20,6 +20,8 @@ func (app *application) routes() http.Handler {
 	// Grupo de rutas de la versión 1 de la API
 	mux.Route("/api/v1", func(r chi.Router) {
 		r.Get("/vulnerabilities/summary", app.vulnerabilityController.GetSummary)
+		r.Post("/vulnerabilities/remediated", app.remediationController.RegisterRemediation)
+		r.Get("/vulnerabilities/pending", app.pendingController.GetPending)
 	})
 
 	return mux

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,10 +13,12 @@ import (
 	"time"
 
 	"github.com/DiegoAll/meli-cloudsec-challenge/cmd/api/controllers"
+	"github.com/DiegoAll/meli-cloudsec-challenge/database/postgresql"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/cache"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/config"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/nvd"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/pkg/logger"
+	"github.com/DiegoAll/meli-cloudsec-challenge/internal/repository"
 	"github.com/DiegoAll/meli-cloudsec-challenge/services"
 )
 
@@ -24,6 +27,8 @@ type application struct {
 	logger                  *slog.Logger
 	systemController        *controllers.SystemController
 	vulnerabilityController *controllers.VulnerabilityController
+	remediationController   *controllers.RemediationController
+	pendingController       *controllers.PendingController
 }
 
 func main() {
@@ -59,6 +64,20 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Conexión a PostgreSQL compartida por los repositorios
+	db, err := openDB(config.DBConfig.DSN())
+	if err != nil {
+		log.Error("Error al conectar con PostgreSQL", "error", err)
+		nvdLimiter.Close()
+		locker.Close()
+		valkeyClient.Close()
+		os.Exit(1)
+	}
+
+	// Inicialización de repositorios
+	findingsRepo := postgresql.NewFindingsPostgresRepository(db, log)
+	repository.SetFindingsRepository(findingsRepo)
+
 	nvdClient := nvd.NewNVDClient(config.NVDConfig, nvdLimiter, log)
 	summaryCache := cache.NewValkeyCache(valkeyClient)
 
@@ -66,21 +85,30 @@ func main() {
 	nvdService := services.NewDefaultVulnerabilityService(nvdClient, log)
 	summaryTTL := time.Duration(config.CacheConfig.SummaryTTL) * time.Second
 	vulnService := services.NewCachedVulnerabilityService(nvdService, summaryCache, locker, summaryTTL, log)
+	remediationService := services.NewDefaultRemediationService(repository.FindingsRepo, nvdClient, config.TeamsConfig.Allowed, log)
+	pendingService := services.NewDefaultPendingService(vulnService, repository.FindingsRepo, config.TeamsConfig.Allowed, log)
 
-	// Inicialización de controladores (Valkey participa en el readiness)
-	systemController := controllers.NewSystemController(log, summaryCache)
+	// Inicialización de controladores (Valkey y PostgreSQL participan en el readiness)
+	systemController := controllers.NewSystemController(log, summaryCache, postgresql.NewPostgresChecker(db))
 	vulnerabilityController := controllers.NewVulnerabilityController(vulnService, log)
+	remediationController := controllers.NewRemediationController(remediationService, log)
+	pendingController := controllers.NewPendingController(pendingService, log)
 
 	app := &application{
 		config:                  config,
 		logger:                  log,
 		systemController:        systemController,
 		vulnerabilityController: vulnerabilityController,
+		remediationController:   remediationController,
+		pendingController:       pendingController,
 	}
 
 	err = app.serve()
 
-	// Las conexiones a Valkey se cierran después del apagado ordenado del servidor
+	// Las conexiones a PostgreSQL y Valkey se cierran después del apagado ordenado del servidor
+	if err := db.Close(); err != nil {
+		log.Error("Error al cerrar la conexión a PostgreSQL", "error", err)
+	}
 	nvdLimiter.Close()
 	locker.Close()
 	valkeyClient.Close()
@@ -89,6 +117,28 @@ func main() {
 		log.Error("Error en el servidor", "error", err)
 		os.Exit(1)
 	}
+}
+
+// openDB abre el pool de conexiones a PostgreSQL con el driver pgx y verifica que responda.
+// El DSN contiene la contraseña: no se incluye en los errores.
+func openDB(dsn string) (*sql.DB, error) {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("no se pudo preparar la conexión: %w", err)
+	}
+
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(5)
+	db.SetConnMaxIdleTime(5 * time.Minute)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("PostgreSQL no responde: %w", err)
+	}
+
+	return db, nil
 }
 
 func (app *application) serve() error {
