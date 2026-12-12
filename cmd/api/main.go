@@ -13,13 +13,16 @@ import (
 
 	"github.com/DiegoAll/meli-cloudsec-challenge/cmd/api/controllers"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/config"
+	"github.com/DiegoAll/meli-cloudsec-challenge/internal/nvd"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/pkg/logger"
+	"github.com/DiegoAll/meli-cloudsec-challenge/services"
 )
 
 type application struct {
-	config           *config.Config
-	logger           *slog.Logger
-	systemController *controllers.SystemController
+	config                  *config.Config
+	logger                  *slog.Logger
+	systemController        *controllers.SystemController
+	vulnerabilityController *controllers.VulnerabilityController
 }
 
 func main() {
@@ -31,13 +34,21 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Clientes externos
+	nvdClient := nvd.NewNVDClient(config.NVDConfig, log)
+
+	// Inicialización de servicios
+	vulnService := services.NewDefaultVulnerabilityService(nvdClient, log)
+
 	// Inicialización de controladores
 	systemController := controllers.NewSystemController(log)
+	vulnerabilityController := controllers.NewVulnerabilityController(vulnService, log)
 
 	app := &application{
-		config:           config,
-		logger:           log,
-		systemController: systemController,
+		config:                  config,
+		logger:                  log,
+		systemController:        systemController,
+		vulnerabilityController: vulnerabilityController,
 	}
 
 	if err := app.serve(); err != nil {

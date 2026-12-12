@@ -19,7 +19,7 @@ func (app *application) routes() http.Handler {
 
 	// Grupo de rutas de la versión 1 de la API
 	mux.Route("/api/v1", func(r chi.Router) {
-		// Endpoints de vulnerabilidades y remediaciones (siguientes ramas)
+		r.Get("/vulnerabilities/summary", app.vulnerabilityController.GetSummary)
 	})
 
 	return mux
