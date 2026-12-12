@@ -59,16 +59,23 @@ type NVDClient struct {
 	httpClient   *http.Client
 	baseURL      string
 	apiKey       string
+	limiter      RateLimiter
 	logger       *slog.Logger
 	baseDelay    time.Duration // Espera del primer reintento; se duplica en cada intento
 	maxRetryWait time.Duration // Tope de espera, aunque NVD pida más con Retry-After
 }
 
-func NewNVDClient(cfg config.NVDConfig, logger *slog.Logger) *NVDClient {
+// NewNVDClient crea el cliente. Si limiter es nil, las peticiones no se limitan.
+func NewNVDClient(cfg config.NVDConfig, limiter RateLimiter, logger *slog.Logger) *NVDClient {
+	if limiter == nil {
+		limiter = noLimit{}
+	}
+
 	return &NVDClient{
 		httpClient:   &http.Client{Timeout: time.Duration(cfg.Timeout) * time.Second},
 		baseURL:      cfg.BaseURL,
 		apiKey:       cfg.APIKey,
+		limiter:      limiter,
 		logger:       logger,
 		baseDelay:    1 * time.Second,
 		maxRetryWait: 30 * time.Second,
@@ -170,6 +177,11 @@ func (c *NVDClient) get(ctx context.Context, params url.Values, out interface{})
 	var lastErr error
 
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		// Cada intento, también los reintentos, gasta un turno del cupo compartido
+		if err := c.waitForSlot(ctx); err != nil {
+			return err
+		}
+
 		retryAfter, err := c.do(ctx, params, out)
 		if err == nil {
 			return nil

@@ -22,7 +22,7 @@ func newTestClient(t *testing.T, apiKey string, handler http.HandlerFunc) *NVDCl
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	client := NewNVDClient(config.NVDConfig{BaseURL: server.URL, APIKey: apiKey, Timeout: 5}, testLogger)
+	client := NewNVDClient(config.NVDConfig{BaseURL: server.URL, APIKey: apiKey, Timeout: 5}, nil, testLogger)
 	client.baseDelay = time.Millisecond // Esperas cortas para que las pruebas no tarden
 	client.maxRetryWait = 5 * time.Millisecond
 	return client
