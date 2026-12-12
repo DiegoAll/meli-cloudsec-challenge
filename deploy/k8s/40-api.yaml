@@ -1,0 +1,136 @@
+# API. ${IMAGE} se reemplaza al desplegar con la imagen referenciada por digest
+# (registry/vuln-tracker/api@sha256:...), nunca por un tag mutable.
+#
+# Credenciales: las de PostgreSQL y Valkey se toman de los Secrets que ya usan esos componentes
+# (db-credentials y cache-credentials), sin duplicarlas. El Secret "api-secrets" solo guarda la
+# API key de NVD; no se versiona y se crea desde la terminal (ver docs/COMMANDS.md).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+  namespace: vuln-tracker
+  labels:
+    app.kubernetes.io/name: vuln-tracker
+    app.kubernetes.io/component: api
+data:
+  API_PORT: "8080"
+  LOG_FORMAT: "json"
+  LOG_LEVEL: "info"
+  NVD_BASE_URL: "https://services.nvd.nist.gov/rest/json/cves/2.0"
+  NVD_TIMEOUT: "10"
+  VALKEY_ADDR: "cache:6379"
+  SUMMARY_CACHE_TTL: "3600"
+  DB_HOST: "db"
+  DB_PORT: "5432"
+  # El PostgreSQL del clúster no tiene TLS. La NetworkPolicy solo deja llegar a la API y al Job de
+  # migraciones (riesgo documentado en SECURITY.md; en producción, Cloud SQL con TLS).
+  DB_SSLMODE: "disable"
+  ALLOWED_TEAMS: "websec,obsec,infrasec,datasec,cryptosec,irt,cloudsec"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: vuln-tracker
+  labels:
+    app.kubernetes.io/name: vuln-tracker
+    app.kubernetes.io/component: api
+  annotations:
+    # Balanceo nativo a contenedores (NEG): el balanceador llega directo a los pods.
+    cloud.google.com/neg: '{"ingress": true}'
+    cloud.google.com/backend-config: '{"default": "api-backend"}'
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: vuln-tracker
+    app.kubernetes.io/component: api
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: vuln-tracker
+  labels:
+    app.kubernetes.io/name: vuln-tracker
+    app.kubernetes.io/component: api
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  # Reemplaza los pods de a uno: el nuevo recibe tráfico solo cuando su readiness probe responde.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vuln-tracker
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vuln-tracker
+        app.kubernetes.io/component: api
+    spec:
+      serviceAccountName: api
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Mayor que el apagado ordenado de la API (20 s) para que termine las peticiones en curso.
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532 # nonroot de distroless
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: api
+          image: ${IMAGE}
+          ports:
+            - { name: http, containerPort: 8080 }
+          envFrom:
+            - configMapRef: { name: api-config }
+            - secretRef: { name: api-secrets }
+          env:
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef: { name: db-credentials, key: POSTGRES_USER }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: db-credentials, key: POSTGRES_PASSWORD }
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef: { name: db-credentials, key: POSTGRES_DB }
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: cache-credentials, key: VALKEY_PASSWORD }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          # Readiness revisa PostgreSQL y Valkey: con una dependencia caída el pod sale del balanceo
+          # sin reiniciarse. Liveness solo revisa que el proceso responda.
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  namespace: vuln-tracker
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vuln-tracker
+      app.kubernetes.io/component: api
