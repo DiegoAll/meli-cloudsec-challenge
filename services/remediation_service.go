@@ -23,7 +23,7 @@ var (
 )
 
 type RemediationService interface {
-	RegisterRemediation(ctx context.Context, payload models.RemediationPayload) (*models.Finding, bool, error)
+	RegisterRemediation(ctx context.Context, team, remediatedBy string, payload models.RemediationPayload) (*models.Finding, bool, error)
 }
 
 type DefaultRemediationService struct {
@@ -42,11 +42,11 @@ func NewDefaultRemediationService(repo repository.FindingsRepository, nvdClient 
 	}
 }
 
-// RegisterRemediation registra una vulnerabilidad remediada por un equipo (endpoint 2).
-// Retorna true si se creó el registro (201) y false si ya existía (200).
-func (s *DefaultRemediationService) RegisterRemediation(ctx context.Context, payload models.RemediationPayload) (*models.Finding, bool, error) {
-	if !slices.Contains(s.allowedTeams, payload.Team) {
-		return nil, false, fmt.Errorf("%w: %q", ErrTeamNotAllowed, payload.Team)
+// RegisterRemediation registra una vulnerabilidad remediada por un equipo (endpoint 2). El equipo y
+// quien remedia (sub) vienen del access token. Retorna true si se creó el registro (201) y false si ya existía (200).
+func (s *DefaultRemediationService) RegisterRemediation(ctx context.Context, team, remediatedBy string, payload models.RemediationPayload) (*models.Finding, bool, error) {
+	if !slices.Contains(s.allowedTeams, team) {
+		return nil, false, fmt.Errorf("%w: %q", ErrTeamNotAllowed, team)
 	}
 	if payload.Notes != nil && utf8.RuneCountInString(*payload.Notes) > maxNotesLength {
 		return nil, false, ErrNotesTooLong
@@ -59,9 +59,9 @@ func (s *DefaultRemediationService) RegisterRemediation(ctx context.Context, pay
 	}
 
 	// Si el equipo ya tiene el hallazgo, no se gasta una consulta a NVD: ya se validó al crearlo
-	existing, err := s.repo.GetFindingByTeamAndCVE(ctx, payload.Team, cveID)
+	existing, err := s.repo.GetFindingByTeamAndCVE(ctx, team, cveID)
 	if err == nil {
-		return s.remediateExisting(ctx, existing, payload.Notes)
+		return s.remediateExisting(ctx, existing, remediatedBy, payload.Notes)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, false, err
@@ -76,36 +76,39 @@ func (s *DefaultRemediationService) RegisterRemediation(ctx context.Context, pay
 	now := time.Now().UTC()
 	finding := &models.Finding{
 		CVEID:        cve.ID,
-		Team:         payload.Team,
+		Team:         team,
 		Severity:     cve.Severity,
 		Status:       models.FindingStatusRemediated,
 		Notes:        payload.Notes,
+		CreatedBy:    &remediatedBy,
+		RemediatedBy: &remediatedBy,
 		RemediatedAt: &now,
 	}
 
 	if err := s.repo.InsertFinding(ctx, finding); err != nil {
 		// Otra petición pudo registrar el mismo CVE para el equipo entre la consulta y el insert
-		if concurrent, getErr := s.repo.GetFindingByTeamAndCVE(ctx, payload.Team, cveID); getErr == nil {
+		if concurrent, getErr := s.repo.GetFindingByTeamAndCVE(ctx, team, cveID); getErr == nil {
 			return concurrent, false, nil
 		}
 		return nil, false, err
 	}
 
-	s.logger.Info("Vulnerabilidad remediada registrada", "equipo", finding.Team, "cve", finding.CVEID, "severidad", finding.Severity)
+	s.logger.Info("Vulnerabilidad remediada registrada", "equipo", finding.Team, "cve", finding.CVEID, "severidad", finding.Severity, "remediado_por", remediatedBy)
 	return finding, true, nil
 }
 
 // remediateExisting pasa a REMEDIATED un hallazgo abierto. Si ya estaba remediado no lo modifica.
-func (s *DefaultRemediationService) remediateExisting(ctx context.Context, finding *models.Finding, notes *string) (*models.Finding, bool, error) {
+func (s *DefaultRemediationService) remediateExisting(ctx context.Context, finding *models.Finding, remediatedBy string, notes *string) (*models.Finding, bool, error) {
 	if finding.Status == models.FindingStatusRemediated {
 		return finding, false, nil
 	}
 
 	finding.Notes = notes
+	finding.RemediatedBy = &remediatedBy
 	if err := s.repo.MarkFindingAsRemediated(ctx, finding); err != nil {
 		return nil, false, err
 	}
 
-	s.logger.Info("Hallazgo abierto marcado como remediado", "equipo", finding.Team, "cve", finding.CVEID)
+	s.logger.Info("Hallazgo abierto marcado como remediado", "equipo", finding.Team, "cve", finding.CVEID, "remediado_por", remediatedBy)
 	return finding, false, nil
 }
