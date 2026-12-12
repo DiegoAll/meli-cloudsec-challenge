@@ -24,3 +24,11 @@ type Finding struct {
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
 }
+
+// RemediationPayload es el body del endpoint 2. El equipo llega en el body mientras no exista
+// autenticación; después saldrá del token (riesgo documentado en SECURITY.md).
+type RemediationPayload struct {
+	CVEID string  `json:"cve_id"`
+	Team  string  `json:"team"`
+	Notes *string `json:"notes,omitempty"`
+}
