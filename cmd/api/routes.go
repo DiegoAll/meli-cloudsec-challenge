@@ -21,6 +21,7 @@ func (app *application) routes() http.Handler {
 	mux.Route("/api/v1", func(r chi.Router) {
 		r.Get("/vulnerabilities/summary", app.vulnerabilityController.GetSummary)
 		r.Post("/vulnerabilities/remediated", app.remediationController.RegisterRemediation)
+		r.Get("/vulnerabilities/pending", app.pendingController.GetPending)
 	})
 
 	return mux

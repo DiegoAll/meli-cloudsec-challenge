@@ -28,6 +28,7 @@ type application struct {
 	systemController        *controllers.SystemController
 	vulnerabilityController *controllers.VulnerabilityController
 	remediationController   *controllers.RemediationController
+	pendingController       *controllers.PendingController
 }
 
 func main() {
@@ -85,11 +86,13 @@ func main() {
 	summaryTTL := time.Duration(config.CacheConfig.SummaryTTL) * time.Second
 	vulnService := services.NewCachedVulnerabilityService(nvdService, summaryCache, locker, summaryTTL, log)
 	remediationService := services.NewDefaultRemediationService(repository.FindingsRepo, nvdClient, config.TeamsConfig.Allowed, log)
+	pendingService := services.NewDefaultPendingService(vulnService, repository.FindingsRepo, config.TeamsConfig.Allowed, log)
 
 	// Inicialización de controladores (Valkey y PostgreSQL participan en el readiness)
 	systemController := controllers.NewSystemController(log, summaryCache, postgresql.NewPostgresChecker(db))
 	vulnerabilityController := controllers.NewVulnerabilityController(vulnService, log)
 	remediationController := controllers.NewRemediationController(remediationService, log)
+	pendingController := controllers.NewPendingController(pendingService, log)
 
 	app := &application{
 		config:                  config,
@@ -97,6 +100,7 @@ func main() {
 		systemController:        systemController,
 		vulnerabilityController: vulnerabilityController,
 		remediationController:   remediationController,
+		pendingController:       pendingController,
 	}
 
 	err = app.serve()
