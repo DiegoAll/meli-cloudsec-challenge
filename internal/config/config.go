@@ -44,6 +44,23 @@ func LoadConfig() (*Config, error) {
 	}
 	config.NVDConfig.Timeout = timeout
 
+	// Valkey: caché compartida, candado y limitador de peticiones hacia NVD
+	config.CacheConfig.Addr = os.Getenv("VALKEY_ADDR")
+	if config.CacheConfig.Addr == "" {
+		config.CacheConfig.Addr = "localhost:6379"
+	}
+	config.CacheConfig.Password = os.Getenv("VALKEY_PASSWORD")
+
+	ttlStr := os.Getenv("SUMMARY_CACHE_TTL")
+	if ttlStr == "" {
+		ttlStr = "3600" // Una hora: los conteos de NVD cambian lento
+	}
+	ttl, err := strconv.Atoi(ttlStr)
+	if err != nil {
+		return nil, fmt.Errorf("[config] SUMMARY_CACHE_TTL no es un número: %q", ttlStr)
+	}
+	config.CacheConfig.SummaryTTL = ttl
+
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
@@ -68,6 +85,15 @@ func (c *Config) validate() error {
 		return fmt.Errorf("[config] NVD_TIMEOUT debe estar entre 1 y 60 segundos: %d", c.NVDConfig.Timeout)
 	}
 
+	// Valkey siempre exige autenticación (requirepass), también en local
+	if c.CacheConfig.Password == "" {
+		return fmt.Errorf("[config] VALKEY_PASSWORD es obligatoria")
+	}
+
+	if c.CacheConfig.SummaryTTL < 60 || c.CacheConfig.SummaryTTL > 86400 {
+		return fmt.Errorf("[config] SUMMARY_CACHE_TTL debe estar entre 60 y 86400 segundos: %d", c.CacheConfig.SummaryTTL)
+	}
+
 	return nil
 }
 
@@ -78,4 +104,8 @@ func GetServerConfig() ServerConfig {
 
 func GetNVDConfig() NVDConfig {
 	return appConfig.NVDConfig
+}
+
+func GetCacheConfig() CacheConfig {
+	return appConfig.CacheConfig
 }

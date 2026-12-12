@@ -2,6 +2,12 @@ package config
 
 import "testing"
 
+// setRequiredEnv define las variables obligatorias para que LoadConfig no falle por ellas.
+func setRequiredEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("VALKEY_PASSWORD", "clave-de-prueba")
+}
+
 func TestLoadConfig(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -17,6 +23,7 @@ func TestLoadConfig(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			setRequiredEnv(t)
 			t.Setenv("API_PORT", tt.port)
 
 			config, err := LoadConfig()
@@ -55,6 +62,7 @@ func TestLoadNVDConfig(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			setRequiredEnv(t)
 			t.Setenv("API_PORT", "")
 			t.Setenv("NVD_BASE_URL", tt.baseURL)
 			t.Setenv("NVD_TIMEOUT", tt.timeout)
@@ -75,6 +83,46 @@ func TestLoadNVDConfig(t *testing.T) {
 			}
 			if config.NVDConfig.APIKey != "clave-de-prueba" {
 				t.Errorf("no se cargó NVD_API_KEY")
+			}
+		})
+	}
+}
+
+func TestLoadCacheConfig(t *testing.T) {
+	tests := []struct {
+		name     string
+		addr     string
+		password string
+		ttl      string
+		wantAddr string
+		wantTTL  int
+		wantErr  bool
+	}{
+		{name: "valores por defecto", password: "clave", wantAddr: "localhost:6379", wantTTL: 3600},
+		{name: "valores propios", addr: "cache:6379", password: "clave", ttl: "600", wantAddr: "cache:6379", wantTTL: 600},
+		{name: "sin contraseña", password: "", wantErr: true},
+		{name: "TTL no numérico", password: "clave", ttl: "una-hora", wantErr: true},
+		{name: "TTL demasiado corto", password: "clave", ttl: "10", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("VALKEY_ADDR", tt.addr)
+			t.Setenv("VALKEY_PASSWORD", tt.password)
+			t.Setenv("SUMMARY_CACHE_TTL", tt.ttl)
+
+			config, err := LoadConfig()
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("se esperaba un error y no hubo")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("error inesperado: %v", err)
+			}
+			if config.CacheConfig.Addr != tt.wantAddr || config.CacheConfig.SummaryTTL != tt.wantTTL {
+				t.Errorf("CacheConfig = addr %q, ttl %d; se esperaba %q y %d", config.CacheConfig.Addr, config.CacheConfig.SummaryTTL, tt.wantAddr, tt.wantTTL)
 			}
 		})
 	}

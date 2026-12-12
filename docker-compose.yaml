@@ -49,6 +49,9 @@ services:
       NVD_BASE_URL: ${NVD_BASE_URL:-https://services.nvd.nist.gov/rest/json/cves/2.0}
       NVD_API_KEY: ${NVD_API_KEY:-}
       NVD_TIMEOUT: ${NVD_TIMEOUT:-10}
+      VALKEY_ADDR: cache:6379
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD}
+      SUMMARY_CACHE_TTL: ${SUMMARY_CACHE_TTL:-3600}
     read_only: true
     cap_drop: [ALL]
     ports:
