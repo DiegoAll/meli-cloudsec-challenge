@@ -3,6 +3,7 @@ module github.com/DiegoAll/meli-cloudsec-challenge
 go 1.27.5
 
 require (
+	github.com/DATA-DOG/go-sqlmock v1.5.2
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/pressly/goose/v3 v3.30.2
