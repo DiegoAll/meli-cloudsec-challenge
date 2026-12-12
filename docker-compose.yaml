@@ -39,6 +39,25 @@ services:
     ports:
       - "127.0.0.1:6379:6379"
 
+  # Aplica las migraciones y termina. En el clúster es un Job con un usuario de base de datos propio.
+  migrate:
+    image: vuln-tracker-api:local
+    entrypoint: ["/vuln-tracker-migrate"]
+    command: ["up"]
+    environment:
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: ${POSTGRES_DB}
+      DB_SSLMODE: ${DB_SSLMODE:-disable}
+    read_only: true
+    cap_drop: [ALL]
+    restart: "no"
+    depends_on:
+      - db
+
   api:
     build: .
     image: vuln-tracker-api:local
@@ -52,6 +71,13 @@ services:
       VALKEY_ADDR: cache:6379
       VALKEY_PASSWORD: ${VALKEY_PASSWORD}
       SUMMARY_CACHE_TTL: ${SUMMARY_CACHE_TTL:-3600}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: ${POSTGRES_DB}
+      DB_SSLMODE: ${DB_SSLMODE:-disable}
+      ALLOWED_TEAMS: ${ALLOWED_TEAMS:-websec,obsec,infrasec,datasec,cryptosec,irt,cloudsec}
     read_only: true
     cap_drop: [ALL]
     ports:
