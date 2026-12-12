@@ -36,8 +36,6 @@ func main() {
 	}
 
 	// Clientes externos
-	nvdClient := nvd.NewNVDClient(config.NVDConfig, log)
-
 	valkeyClient, err := cache.NewValkeyClient(config.CacheConfig)
 	if err != nil {
 		log.Error("Error al conectar con Valkey", "error", err)
@@ -51,6 +49,17 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Cupo de peticiones a NVD compartido entre réplicas, según haya o no API key
+	policy := nvd.RatePolicyFor(config.NVDConfig.APIKey)
+	nvdLimiter, err := cache.NewValkeyRateLimiter(config.CacheConfig, "nvd", policy.Limit, policy.Window, policy.Burst)
+	if err != nil {
+		log.Error("Error al crear el limitador de NVD en Valkey", "error", err)
+		locker.Close()
+		valkeyClient.Close()
+		os.Exit(1)
+	}
+
+	nvdClient := nvd.NewNVDClient(config.NVDConfig, nvdLimiter, log)
 	summaryCache := cache.NewValkeyCache(valkeyClient)
 
 	// Inicialización de servicios: el servicio con caché envuelve al que consulta NVD
@@ -72,6 +81,7 @@ func main() {
 	err = app.serve()
 
 	// Las conexiones a Valkey se cierran después del apagado ordenado del servidor
+	nvdLimiter.Close()
 	locker.Close()
 	valkeyClient.Close()
 
