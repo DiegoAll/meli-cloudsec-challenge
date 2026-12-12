@@ -86,6 +86,8 @@ services:
       DB_NAME: ${POSTGRES_DB}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       ALLOWED_TEAMS: ${ALLOWED_TEAMS:-websec,obsec,infrasec,datasec,cryptosec,irt,cloudsec}
+      AUTH_ISSUER: ${AUTH_ISSUER}
+      AUTH_AUDIENCE: ${AUTH_AUDIENCE}
     read_only: true
     cap_drop: [ALL]
     ports:

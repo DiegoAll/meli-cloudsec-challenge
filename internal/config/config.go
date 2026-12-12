@@ -86,6 +86,10 @@ func LoadConfig() (*Config, error) {
 	}
 	config.TeamsConfig.Allowed = strings.Split(teamsStr, ",")
 
+	// Autenticación obligatoria: no hay forma de apagarla con una variable (seguro por defecto)
+	config.AuthConfig.Issuer = os.Getenv("AUTH_ISSUER")
+	config.AuthConfig.Audience = os.Getenv("AUTH_AUDIENCE")
+
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
@@ -117,6 +121,18 @@ func (c *Config) validate() error {
 
 	if c.CacheConfig.SummaryTTL < 60 || c.CacheConfig.SummaryTTL > 86400 {
 		return fmt.Errorf("[config] SUMMARY_CACHE_TTL debe estar entre 60 y 86400 segundos: %d", c.CacheConfig.SummaryTTL)
+	}
+
+	if c.AuthConfig.Issuer == "" || c.AuthConfig.Audience == "" {
+		return fmt.Errorf("[config] AUTH_ISSUER y AUTH_AUDIENCE son obligatorias")
+	}
+	issuer, err := url.Parse(c.AuthConfig.Issuer)
+	if err != nil || issuer.Scheme != "https" || issuer.Host == "" {
+		return fmt.Errorf("[config] AUTH_ISSUER debe ser una URL https con host: %q", c.AuthConfig.Issuer)
+	}
+	if !strings.HasSuffix(c.AuthConfig.Issuer, "/") {
+		// El claim iss de Auth0 termina en "/" y se compara exacto: sin ella se rechazarían todos los tokens
+		return fmt.Errorf("[config] AUTH_ISSUER debe terminar en \"/\": %q", c.AuthConfig.Issuer)
 	}
 
 	seen := make(map[string]bool, len(c.TeamsConfig.Allowed))
@@ -207,4 +223,8 @@ func GetDBConfig() DBConfig {
 
 func GetTeamsConfig() TeamsConfig {
 	return appConfig.TeamsConfig
+}
+
+func GetAuthConfig() AuthConfig {
+	return appConfig.AuthConfig
 }

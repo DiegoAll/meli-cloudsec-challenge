@@ -6,6 +6,7 @@ type Config struct {
 	CacheConfig  CacheConfig  `json:"cache_config"`
 	DBConfig     DBConfig     `json:"db_config"`
 	TeamsConfig  TeamsConfig  `json:"teams_config"`
+	AuthConfig   AuthConfig   `json:"auth_config"`
 }
 
 type ServerConfig struct {
@@ -36,4 +37,11 @@ type DBConfig struct {
 // TeamsConfig es la lista de equipos que pueden registrar vulnerabilidades corregidas.
 type TeamsConfig struct {
 	Allowed []string `json:"allowed"`
+}
+
+// AuthConfig identifica al proveedor de identidad (Auth0) que emite los access tokens.
+// La API solo verifica tokens: no tiene ningún secreto de firma.
+type AuthConfig struct {
+	Issuer   string `json:"issuer"`   // Debe coincidir exactamente con el claim iss (en Auth0 termina en "/")
+	Audience string `json:"audience"` // Identifier de la API en Auth0; el claim aud debe incluirlo
 }

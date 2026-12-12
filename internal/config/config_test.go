@@ -9,6 +9,8 @@ func setRequiredEnv(t *testing.T) {
 	t.Setenv("DB_USER", "vulntracker")
 	t.Setenv("DB_PASSWORD", "clave-de-prueba")
 	t.Setenv("DB_NAME", "vulntracker")
+	t.Setenv("AUTH_ISSUER", "https://vuln-tracker.us.auth0.com/")
+	t.Setenv("AUTH_AUDIENCE", "https://vuln-tracker.api")
 }
 
 func TestLoadConfig(t *testing.T) {
@@ -238,5 +240,42 @@ func TestLoadDBConfigSinElResto(t *testing.T) {
 	}
 	if db.User != "migrador" {
 		t.Errorf("DB_USER = %q; se esperaba migrador", db.User)
+	}
+}
+
+func TestLoadAuthConfig(t *testing.T) {
+	tests := []struct {
+		name     string
+		issuer   string
+		audience string
+		wantErr  bool
+	}{
+		{name: "valores válidos", issuer: "https://vuln-tracker.us.auth0.com/", audience: "https://vuln-tracker.api"},
+		{name: "sin issuer", issuer: "", audience: "https://vuln-tracker.api", wantErr: true},
+		{name: "sin audience", issuer: "https://vuln-tracker.us.auth0.com/", audience: "", wantErr: true},
+		{name: "issuer sin https", issuer: "http://vuln-tracker.us.auth0.com/", audience: "https://vuln-tracker.api", wantErr: true},
+		{name: "issuer sin barra final", issuer: "https://vuln-tracker.us.auth0.com", audience: "https://vuln-tracker.api", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("AUTH_ISSUER", tt.issuer)
+			t.Setenv("AUTH_AUDIENCE", tt.audience)
+
+			config, err := LoadConfig()
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("se esperaba un error y no hubo")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("error inesperado: %v", err)
+			}
+			if config.AuthConfig.Issuer != tt.issuer || config.AuthConfig.Audience != tt.audience {
+				t.Errorf("AuthConfig = %+v", config.AuthConfig)
+			}
+		})
 	}
 }
