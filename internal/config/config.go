@@ -2,14 +2,27 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 )
 
 var (
 	appConfig Config
 )
+
+// Equipos de seguridad que pueden registrar vulnerabilidades corregidas, si ALLOWED_TEAMS no se define.
+const defaultAllowedTeams = "websec,obsec,infrasec,datasec,cryptosec,irt,cloudsec"
+
+var teamPattern = regexp.MustCompile(`^[a-z0-9-]{2,32}$`)
+
+// Modos de TLS de PostgreSQL que se aceptan; "prefer" y "allow" se excluyen porque pueden
+// terminar conectando sin TLS sin avisar.
+var validSSLModes = []string{"disable", "require", "verify-ca", "verify-full"}
 
 // LoadConfig carga la configuración desde variables de entorno.
 // En local las inyecta docker compose desde el .env; en el clúster, el Deployment.
@@ -61,6 +74,18 @@ func LoadConfig() (*Config, error) {
 	}
 	config.CacheConfig.SummaryTTL = ttl
 
+	dbConfig, err := LoadDBConfig()
+	if err != nil {
+		return nil, err
+	}
+	config.DBConfig = *dbConfig
+
+	teamsStr := os.Getenv("ALLOWED_TEAMS")
+	if teamsStr == "" {
+		teamsStr = defaultAllowedTeams
+	}
+	config.TeamsConfig.Allowed = strings.Split(teamsStr, ",")
+
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
@@ -94,7 +119,73 @@ func (c *Config) validate() error {
 		return fmt.Errorf("[config] SUMMARY_CACHE_TTL debe estar entre 60 y 86400 segundos: %d", c.CacheConfig.SummaryTTL)
 	}
 
+	seen := make(map[string]bool, len(c.TeamsConfig.Allowed))
+	for _, team := range c.TeamsConfig.Allowed {
+		if !teamPattern.MatchString(team) {
+			return fmt.Errorf("[config] ALLOWED_TEAMS tiene un equipo inválido: %q", team)
+		}
+		if seen[team] {
+			return fmt.Errorf("[config] ALLOWED_TEAMS tiene un equipo repetido: %q", team)
+		}
+		seen[team] = true
+	}
+
 	return nil
+}
+
+// LoadDBConfig carga y valida solo la configuración de PostgreSQL. La usa LoadConfig y también
+// cmd/migrate, que no necesita Valkey ni NVD.
+func LoadDBConfig() (*DBConfig, error) {
+	var db DBConfig
+
+	db.Host = os.Getenv("DB_HOST")
+	if db.Host == "" {
+		db.Host = "localhost"
+	}
+
+	portStr := os.Getenv("DB_PORT")
+	if portStr == "" {
+		portStr = "5432"
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return nil, fmt.Errorf("[config] DB_PORT no es un número: %q", portStr)
+	}
+	db.Port = port
+	db.User = os.Getenv("DB_USER")
+	db.Password = os.Getenv("DB_PASSWORD")
+	db.Name = os.Getenv("DB_NAME")
+
+	// Seguro por defecto: si no se configura, la conexión exige TLS
+	db.SSLMode = os.Getenv("DB_SSLMODE")
+	if db.SSLMode == "" {
+		db.SSLMode = "require"
+	}
+
+	if db.Port < 1 || db.Port > 65535 {
+		return nil, fmt.Errorf("[config] DB_PORT fuera de rango: %d", db.Port)
+	}
+	if db.User == "" || db.Password == "" || db.Name == "" {
+		return nil, fmt.Errorf("[config] DB_USER, DB_PASSWORD y DB_NAME son obligatorias")
+	}
+	if !slices.Contains(validSSLModes, db.SSLMode) {
+		return nil, fmt.Errorf("[config] DB_SSLMODE debe ser uno de %v: %q", validSSLModes, db.SSLMode)
+	}
+
+	return &db, nil
+}
+
+// DSN arma la cadena de conexión a PostgreSQL. Usuario y contraseña se escapan con url.UserPassword.
+// Contiene la contraseña: nunca se registra en logs ni en errores.
+func (c DBConfig) DSN() string {
+	dsn := url.URL{
+		Scheme:   "postgres",
+		User:     url.UserPassword(c.User, c.Password),
+		Host:     net.JoinHostPort(c.Host, strconv.Itoa(c.Port)),
+		Path:     "/" + c.Name,
+		RawQuery: url.Values{"sslmode": []string{c.SSLMode}}.Encode(),
+	}
+	return dsn.String()
 }
 
 // Funciones getter de la configuración
@@ -108,4 +199,12 @@ func GetNVDConfig() NVDConfig {
 
 func GetCacheConfig() CacheConfig {
 	return appConfig.CacheConfig
+}
+
+func GetDBConfig() DBConfig {
+	return appConfig.DBConfig
+}
+
+func GetTeamsConfig() TeamsConfig {
+	return appConfig.TeamsConfig
 }
