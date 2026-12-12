@@ -18,6 +18,9 @@ type fakeFindingsRepository struct {
 	findings   map[string]*models.Finding
 	insertErr  error
 	concurrent *models.Finding // Registro que "otra petición" guarda justo cuando el insert falla
+	counts     map[string]int
+	countErr   error
+	countTeam  string // Equipo con el que se pidió el último conteo
 }
 
 func newFakeFindingsRepository() *fakeFindingsRepository {
@@ -50,7 +53,8 @@ func (f *fakeFindingsRepository) MarkFindingAsRemediated(ctx context.Context, fi
 }
 
 func (f *fakeFindingsRepository) CountRemediatedBySeverity(ctx context.Context, team string) (map[string]int, error) {
-	return nil, nil
+	f.countTeam = team
+	return f.counts, f.countErr
 }
 
 // fakeCVEClient simula la consulta de un CVE en NVD y cuenta cuántas veces se llamó.
