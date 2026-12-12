@@ -1,6 +1,6 @@
 # Entorno local de vuln-tracker. Variables en .env (plantilla: .env.example).
 #
-#   docker compose up -d --build
+#   docker compose up -d --build   (base, caché, migraciones y API, en ese orden)
 #   docker compose down
 #
 # Sin no-new-privileges en local: el Docker de snap cambia de perfil de AppArmor al ejecutar el
@@ -26,6 +26,12 @@ services:
     cap_drop: [ALL]
     ports:
       - "127.0.0.1:5433:5432" # 5432 lo usa otro proyecto local
+    # Las migraciones esperan a que PostgreSQL acepte conexiones, no solo a que el contenedor arranque
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${POSTGRES_USER}", "-d", "${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
 
   cache:
     # Requiere: gcloud auth configure-docker us-east1-docker.pkg.dev
@@ -41,6 +47,7 @@ services:
 
   # Aplica las migraciones y termina. En el clúster es un Job con un usuario de base de datos propio.
   migrate:
+    build: . # Misma imagen que la API; sin build, compose intentaría descargarla
     image: vuln-tracker-api:local
     entrypoint: ["/vuln-tracker-migrate"]
     command: ["up"]
@@ -56,7 +63,8 @@ services:
     cap_drop: [ALL]
     restart: "no"
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
   api:
     build: .
@@ -83,9 +91,12 @@ services:
     ports:
       - "127.0.0.1:8088:${API_PORT:-8080}" # 8080 lo usa otro proyecto local
     restart: on-failure
+    # La API arranca solo cuando las migraciones terminaron bien
     depends_on:
-      - db
-      - cache
+      migrate:
+        condition: service_completed_successfully
+      cache:
+        condition: service_started
 
 volumes:
   pgdata:
