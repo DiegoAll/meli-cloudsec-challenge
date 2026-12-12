@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -65,7 +64,7 @@ func main() {
 	}
 
 	// Conexión a PostgreSQL compartida por los repositorios
-	db, err := openDB(config.DBConfig.DSN())
+	db, err := postgresql.NewPostgresDB(config.DBConfig.DSN())
 	if err != nil {
 		log.Error("Error al conectar con PostgreSQL", "error", err)
 		nvdLimiter.Close()
@@ -117,28 +116,6 @@ func main() {
 		log.Error("Error en el servidor", "error", err)
 		os.Exit(1)
 	}
-}
-
-// openDB abre el pool de conexiones a PostgreSQL con el driver pgx y verifica que responda.
-// El DSN contiene la contraseña: no se incluye en los errores.
-func openDB(dsn string) (*sql.DB, error) {
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("no se pudo preparar la conexión: %w", err)
-	}
-
-	db.SetMaxOpenConns(10)
-	db.SetMaxIdleConns(5)
-	db.SetConnMaxIdleTime(5 * time.Minute)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := db.PingContext(ctx); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("PostgreSQL no responde: %w", err)
-	}
-
-	return db, nil
 }
 
 func (app *application) serve() error {
