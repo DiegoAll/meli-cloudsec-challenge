@@ -14,6 +14,11 @@ import (
 // calcular el valor y guardarlo.
 var ErrCacheMiss = errors.New("la llave no está en la caché")
 
+// Tiempo máximo de cada lectura o escritura. valkey-go reintenta los comandos de solo lectura
+// ante errores de red hasta que se cancela el contexto; sin este límite, con Valkey caído un GET
+// se comería todo el tiempo de la petición. Una operación sana tarda menos de 1 ms.
+const operationTimeout = 500 * time.Millisecond
+
 // Cache guarda valores serializados con tiempo de expiración. El servicio solo conoce esta
 // interfaz, así que en las pruebas se reemplaza por una implementación en memoria.
 type Cache interface {
@@ -22,7 +27,8 @@ type Cache interface {
 }
 
 type ValkeyCache struct {
-	client valkey.Client
+	client  valkey.Client
+	timeout time.Duration
 }
 
 // NewValkeyClient crea el cliente de Valkey. valkey-go abre la conexión al crearlo, así que si
@@ -42,10 +48,13 @@ func NewValkeyClient(cfg config.CacheConfig) (valkey.Client, error) {
 }
 
 func NewValkeyCache(client valkey.Client) *ValkeyCache {
-	return &ValkeyCache{client: client}
+	return &ValkeyCache{client: client, timeout: operationTimeout}
 }
 
 func (c *ValkeyCache) Get(ctx context.Context, key string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
 	value, err := c.client.Do(ctx, c.client.B().Get().Key(key).Build()).AsBytes()
 	if valkey.IsValkeyNil(err) {
 		return nil, ErrCacheMiss
@@ -57,6 +66,9 @@ func (c *ValkeyCache) Get(ctx context.Context, key string) ([]byte, error) {
 }
 
 func (c *ValkeyCache) Set(ctx context.Context, key string, value []byte, ttl time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
 	cmd := c.client.B().Set().Key(key).Value(valkey.BinaryString(value)).Ex(ttl).Build()
 	if err := c.client.Do(ctx, cmd).Error(); err != nil {
 		return fmt.Errorf("[cache] error al guardar la llave %q: %w", key, err)

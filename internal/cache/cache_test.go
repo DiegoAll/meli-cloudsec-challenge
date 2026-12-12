@@ -33,7 +33,7 @@ func TestGet(t *testing.T) {
 			client := mock.NewClient(ctrl)
 			cache := NewValkeyCache(client)
 
-			client.EXPECT().Do(ctx, mock.Match("GET", "resumen")).Return(tt.reply)
+			client.EXPECT().Do(gomock.Any(), mock.Match("GET", "resumen")).Return(tt.reply)
 
 			value, err := cache.Get(ctx, "resumen")
 			if tt.wantErr != (err != nil) {
@@ -56,12 +56,12 @@ func TestSet(t *testing.T) {
 	cache := NewValkeyCache(client)
 
 	// El TTL se envía en segundos con EX
-	client.EXPECT().Do(ctx, mock.Match("SET", "resumen", `{"total":10}`, "EX", "3600")).Return(mock.Result(mock.ValkeyString("OK")))
+	client.EXPECT().Do(gomock.Any(), mock.Match("SET", "resumen", `{"total":10}`, "EX", "3600")).Return(mock.Result(mock.ValkeyString("OK")))
 	if err := cache.Set(ctx, "resumen", []byte(`{"total":10}`), time.Hour); err != nil {
 		t.Fatalf("error inesperado: %v", err)
 	}
 
-	client.EXPECT().Do(ctx, mock.Match("SET", "resumen", "x", "EX", "60")).Return(mock.ErrorResult(errors.New("sin memoria")))
+	client.EXPECT().Do(gomock.Any(), mock.Match("SET", "resumen", "x", "EX", "60")).Return(mock.ErrorResult(errors.New("sin memoria")))
 	if err := cache.Set(ctx, "resumen", []byte("x"), time.Minute); err == nil {
 		t.Fatal("se esperaba un error y no hubo")
 	}
@@ -93,5 +93,25 @@ func TestNewValkeyClientSinServidor(t *testing.T) {
 	_, err := NewValkeyClient(config.CacheConfig{Addr: "127.0.0.1:1", Password: "clave"})
 	if err == nil {
 		t.Fatal("se esperaba un error de conexión y no hubo")
+	}
+}
+
+func TestGetRespetaElTimeout(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	client := mock.NewClient(ctrl)
+	cache := NewValkeyCache(client)
+
+	// Cada operación debe llevar un plazo propio aunque el contexto de la petición no tenga
+	client.EXPECT().Do(gomock.Any(), mock.Match("GET", "resumen")).DoAndReturn(
+		func(ctx context.Context, _ any) valkey.ValkeyResult {
+			deadline, ok := ctx.Deadline()
+			if !ok || time.Until(deadline) > operationTimeout {
+				t.Errorf("la operación no tiene un plazo de %v", operationTimeout)
+			}
+			return mock.Result(mock.ValkeyNil())
+		})
+
+	if _, err := cache.Get(context.Background(), "resumen"); !errors.Is(err, ErrCacheMiss) {
+		t.Errorf("error = %v; se esperaba ErrCacheMiss", err)
 	}
 }
