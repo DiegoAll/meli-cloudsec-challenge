@@ -45,7 +45,19 @@ func (r *FindingsPostgresRepository) GetFindingByTeamAndCVE(ctx context.Context,
 		r.logger.Error("Error al buscar el hallazgo", "equipo", team, "cve", cveID, "error", err)
 		return nil, fmt.Errorf("error al buscar el hallazgo: %w", err)
 	}
+	toUTC(finding)
 	return finding, nil
+}
+
+// toUTC deja las fechas leídas de la base en UTC. El driver las devuelve en la zona horaria del
+// proceso; así la API responde siempre en UTC, igual que cuando crea el registro.
+func toUTC(finding *models.Finding) {
+	finding.CreatedAt = finding.CreatedAt.UTC()
+	finding.UpdatedAt = finding.UpdatedAt.UTC()
+	if finding.RemediatedAt != nil {
+		remediatedAt := finding.RemediatedAt.UTC()
+		finding.RemediatedAt = &remediatedAt
+	}
 }
 
 // InsertFinding inserta un hallazgo y completa en el modelo el id y las fechas generadas.

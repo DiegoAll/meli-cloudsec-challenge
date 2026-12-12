@@ -47,6 +47,26 @@ func TestFindingsPostgresRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("GetFindingByTeamAndCVE - fechas en UTC", func(t *testing.T) {
+		bogota := time.FixedZone("Bogotá", -5*60*60)
+		local := time.Date(2026, 12, 12, 3, 17, 56, 0, bogota)
+		mock.ExpectQuery("SELECT (.+) FROM findings").
+			WithArgs("cloudsec", "CVE-2024-3094").
+			WillReturnRows(sqlmock.NewRows(findingColumns).
+				AddRow("id-1", "CVE-2024-3094", "cloudsec", "CRITICAL", "REMEDIATED", nil, nil, nil, nil, local, local, local))
+
+		finding, err := repo.GetFindingByTeamAndCVE(ctx, "cloudsec", "CVE-2024-3094")
+		if err != nil {
+			t.Fatalf("error inesperado: %v", err)
+		}
+		if finding.CreatedAt.Location() != time.UTC || finding.RemediatedAt.Location() != time.UTC {
+			t.Errorf("las fechas debían quedar en UTC: %v y %v", finding.CreatedAt, finding.RemediatedAt)
+		}
+		if !finding.CreatedAt.Equal(local) {
+			t.Errorf("el instante cambió: %v en lugar de %v", finding.CreatedAt, local)
+		}
+	})
+
 	t.Run("GetFindingByTeamAndCVE - no existe", func(t *testing.T) {
 		mock.ExpectQuery("SELECT (.+) FROM findings").
 			WithArgs("cloudsec", "CVE-2099-0001").
