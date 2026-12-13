@@ -1,0 +1,47 @@
+# RBAC del pipeline de despliegue: GitHub Actions se autentica en GCP por WIF con la cuenta de servicio de despliegue.
+# Lo aplica un administrador, no el pipeline: el CD no puede crear ni modificar sus propios permisos.
+# En IAM la cuenta solo tiene roles/container.clusterViewer (obtener credenciales del clúster);
+# lo que puede hacer dentro del clúster lo define este Role, limitado al namespace vuln-tracker.
+# Sin delete, sin secrets, sin pods/exec y sin acceso a otros namespaces.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deployer
+  namespace: vuln-tracker
+rules:
+  - apiGroups: [""]
+    resources: [configmaps, services, serviceaccounts]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [get, list, watch, create, update, patch]
+  # kubectl rollout status/undo consulta los ReplicaSets del Deployment
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies, ingresses]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [networking.gke.io]
+    resources: [managedcertificates, frontendconfigs]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [cloud.google.com]
+    resources: [backendconfigs]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deployer
+  namespace: vuln-tracker
+subjects:
+  - kind: User
+    name: vuln-tracker-deployer@project-2a03a444-1034-4078-a25.iam.gserviceaccount.com
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: deployer
+  apiGroup: rbac.authorization.k8s.io

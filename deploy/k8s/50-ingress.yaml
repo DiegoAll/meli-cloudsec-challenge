@@ -10,7 +10,7 @@ spec:
   domains:
     - ${DOMAIN}
 ---
-# Redirección HTTP → HTTPS y política TLS moderna (TLS 1.2+).
+# Redirección de HTTP a HTTPS y política TLS moderna (TLS 1.2+).
 apiVersion: networking.gke.io/v1beta1
 kind: FrontendConfig
 metadata:

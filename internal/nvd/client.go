@@ -138,7 +138,7 @@ func ValidateCVEID(cveID string) (string, error) {
 	return id, nil
 }
 
-// severityOf aplica la prioridad CVSS v3.1 → v3.0, prefiriendo la métrica de NVD (Primary).
+// severityOf usa CVSS v3.1 y, si no existe, v3.0, prefiriendo la métrica de NVD (Primary).
 // Sin métrica v3 el CVE queda como UNKNOWN, igual que en el conteo por severidad.
 func severityOf(metrics Metrics) string {
 	for _, list := range [][]CVSSMetric{metrics.CVSSMetricV31, metrics.CVSSMetricV30} {
