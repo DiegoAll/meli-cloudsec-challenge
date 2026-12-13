@@ -18,7 +18,7 @@
 # Las herramientas de seguridad corren como contenedores o binarios oficiales en lugar de acciones
 # de terceros: menos dependencias del marketplace = menos superficie de ataque en la cadena de suministro.
 #
-# Variables del repositorio (Settings → Secrets and variables → Actions → Variables), salen de
+# Variables del repositorio (en Settings, sección Secrets and variables, Actions, pestaña Variables), salen de
 # `terraform output` en deploy/terraform/cluster. No son secretos:
 #   GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_SERVICE_ACCOUNT, INGRESS_DOMAIN
 #

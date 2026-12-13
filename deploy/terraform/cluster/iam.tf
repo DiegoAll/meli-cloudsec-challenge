@@ -27,7 +27,7 @@ resource "google_project_iam_member" "nodes" {
 }
 
 # ---------------------------
-# GitHub Actions -> GCP sin llaves (Workload Identity Federation)
+# GitHub Actions se autentica en GCP sin llaves (Workload Identity Federation)
 # ---------------------------
 # GitHub emite un token OIDC por ejecución y Google lo cambia por credenciales de corta vida.
 # Solo el repositorio var.github_repo puede asumir la cuenta de servicio.
