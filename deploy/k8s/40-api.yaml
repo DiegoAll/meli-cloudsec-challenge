@@ -3,7 +3,11 @@
 #
 # Credenciales: las de PostgreSQL y Valkey se toman de los Secrets que ya usan esos componentes
 # (db-credentials y cache-credentials), sin duplicarlas. El Secret "api-secrets" solo guarda la
-# API key de NVD; no se versiona y se crea desde la terminal (ver docs/COMMANDS.md).
+# API key de NVD; no se versiona y se crea desde la terminal (ver docs/COMMANDS.md). Es opcional:
+# sin la key la API funciona con un cupo menor de consultas a NVD.
+#
+# Migraciones: un initContainer las aplica y termina antes de que arranque la API (solo esquema,
+# sin datos). Con varias réplicas, el candado de goose en PostgreSQL evita que migren a la vez.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -25,7 +29,10 @@ data:
   # El PostgreSQL del clúster no tiene TLS. La NetworkPolicy solo deja llegar a la API y al Job de
   # migraciones (riesgo documentado en SECURITY.md; en producción, Cloud SQL con TLS).
   DB_SSLMODE: "disable"
-  ALLOWED_TEAMS: "websec,obsec,infrasec,datasec,cryptosec,irt,cloudsec"
+  ALLOWED_TEAMS: "websec,obsec,infrasec,datasec,cryptosec,irt,cloudsec,evaluacion"
+  # Auth0: la API valida iss y aud de los access tokens y baja las llaves públicas del JWKS
+  AUTH_ISSUER: "https://vuln-tracker.us.auth0.com/"
+  AUTH_AUDIENCE: "https://vuln-tracker.api"
 ---
 apiVersion: v1
 kind: Service
@@ -84,6 +91,29 @@ spec:
         runAsUser: 65532 # nonroot de distroless
         runAsGroup: 65532
         seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: migrate
+          image: ${IMAGE}
+          command: ["/vuln-tracker-migrate", "up"]
+          envFrom:
+            - configMapRef: { name: api-config }
+          env:
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef: { name: db-credentials, key: POSTGRES_USER }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: db-credentials, key: POSTGRES_PASSWORD }
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef: { name: db-credentials, key: POSTGRES_DB }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }
       containers:
         - name: api
           image: ${IMAGE}
@@ -91,7 +121,7 @@ spec:
             - { name: http, containerPort: 8080 }
           envFrom:
             - configMapRef: { name: api-config }
-            - secretRef: { name: api-secrets }
+            - secretRef: { name: api-secrets, optional: true }
           env:
             - name: DB_USER
               valueFrom:
