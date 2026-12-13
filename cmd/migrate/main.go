@@ -1,6 +1,6 @@
 // Comando migrate: aplica las migraciones de la base de datos con goose y termina.
-// En el clúster corre como Job antes del despliegue de la API, con un usuario de base de datos
-// dueño del esquema; la API usa otro usuario que solo lee y escribe datos.
+// En el clúster corre como initContainer del pod de la API: aplica las migraciones y termina antes
+// de que arranque la API. Solo crea el esquema; no carga datos.
 //
 //	vuln-tracker-migrate up       aplica las migraciones pendientes (por defecto)
 //	vuln-tracker-migrate status   muestra el estado de cada migración
@@ -16,6 +16,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib" // Driver de PostgreSQL para database/sql
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/config"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/pkg/logger"
@@ -51,7 +52,14 @@ func run(command string, log *slog.Logger) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	// Candado de sesión en PostgreSQL (pg_advisory_lock): si dos réplicas arrancan a la vez, una aplica
+	// las migraciones y la otra espera; al tomar el candado ve la base al día y no hace nada.
+	locker, err := lock.NewPostgresSessionLocker()
+	if err != nil {
+		return fmt.Errorf("no se pudo crear el candado de migraciones: %w", err)
+	}
+
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS, goose.WithSessionLocker(locker))
 	if err != nil {
 		return fmt.Errorf("no se pudo inicializar goose: %w", err)
 	}
