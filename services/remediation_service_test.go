@@ -13,6 +13,9 @@ import (
 
 var testTeams = []string{"cloudsec", "infrasec"}
 
+// testSub es el sub del token de quien registra la remediación
+const testSub = "google-oauth2|123456"
+
 // fakeFindingsRepository es un repositorio en memoria; insertErr simula una falla al insertar.
 type fakeFindingsRepository struct {
 	findings   map[string]*models.Finding
@@ -87,12 +90,15 @@ func TestRegisterRemediationCrea(t *testing.T) {
 	service := newTestRemediationService(repo, client)
 
 	// El identificador se normaliza a mayúsculas antes de consultar
-	finding, created, err := service.RegisterRemediation(context.Background(), models.RemediationPayload{CVEID: "cve-2024-3094", Team: "cloudsec"})
+	finding, created, err := service.RegisterRemediation(context.Background(), "cloudsec", testSub, models.RemediationPayload{CVEID: "cve-2024-3094"})
 	if err != nil {
 		t.Fatalf("error inesperado: %v", err)
 	}
 	if !created || finding.Severity != "CRITICAL" || finding.Status != models.FindingStatusRemediated || finding.RemediatedAt == nil {
 		t.Errorf("registro inesperado: creado %v, %+v", created, finding)
+	}
+	if finding.Team != "cloudsec" || finding.CreatedBy == nil || *finding.CreatedBy != testSub || finding.RemediatedBy == nil || *finding.RemediatedBy != testSub {
+		t.Errorf("el equipo y la persona debían salir del token: %+v", finding)
 	}
 }
 
@@ -102,7 +108,7 @@ func TestRegisterRemediationYaRemediada(t *testing.T) {
 	client := &fakeCVEClient{}
 	service := newTestRemediationService(repo, client)
 
-	_, created, err := service.RegisterRemediation(context.Background(), models.RemediationPayload{CVEID: "CVE-2024-3094", Team: "cloudsec"})
+	_, created, err := service.RegisterRemediation(context.Background(), "cloudsec", testSub, models.RemediationPayload{CVEID: "CVE-2024-3094"})
 	if err != nil || created {
 		t.Fatalf("creado %v, error %v; se esperaba el registro existente sin error", created, err)
 	}
@@ -117,12 +123,15 @@ func TestRegisterRemediationCierraHallazgoAbierto(t *testing.T) {
 	client := &fakeCVEClient{}
 	service := newTestRemediationService(repo, client)
 
-	finding, created, err := service.RegisterRemediation(context.Background(), models.RemediationPayload{CVEID: "CVE-2021-44228", Team: "infrasec"})
+	finding, created, err := service.RegisterRemediation(context.Background(), "infrasec", testSub, models.RemediationPayload{CVEID: "CVE-2021-44228"})
 	if err != nil || created {
 		t.Fatalf("creado %v, error %v", created, err)
 	}
 	if finding.Status != models.FindingStatusRemediated || client.calls != 0 {
 		t.Errorf("el hallazgo debía quedar remediado sin consultar NVD: estado %s, consultas %d", finding.Status, client.calls)
+	}
+	if finding.RemediatedBy == nil || *finding.RemediatedBy != testSub {
+		t.Errorf("remediated_by debía salir del token: %v", finding.RemediatedBy)
 	}
 }
 
@@ -131,15 +140,16 @@ func TestRegisterRemediationErrores(t *testing.T) {
 
 	tests := []struct {
 		name    string
+		team    string
 		payload models.RemediationPayload
 		nvdErr  error
 		wantErr error
 	}{
-		{name: "equipo no permitido", payload: models.RemediationPayload{CVEID: "CVE-2024-3094", Team: "pepito"}, wantErr: ErrTeamNotAllowed},
-		{name: "formato inválido", payload: models.RemediationPayload{CVEID: "hola-mundo", Team: "cloudsec"}, wantErr: nvd.ErrInvalidCVEID},
-		{name: "notas demasiado largas", payload: models.RemediationPayload{CVEID: "CVE-2024-3094", Team: "cloudsec", Notes: &longNotes}, wantErr: ErrNotesTooLong},
-		{name: "no existe en NVD", payload: models.RemediationPayload{CVEID: "CVE-2099-99999", Team: "cloudsec"}, wantErr: nvd.ErrCVENotFound},
-		{name: "NVD no disponible", payload: models.RemediationPayload{CVEID: "CVE-2024-3094", Team: "cloudsec"}, nvdErr: nvd.ErrNVDUnavailable, wantErr: nvd.ErrNVDUnavailable},
+		{name: "equipo no permitido", team: "pepito", payload: models.RemediationPayload{CVEID: "CVE-2024-3094"}, wantErr: ErrTeamNotAllowed},
+		{name: "formato inválido", team: "cloudsec", payload: models.RemediationPayload{CVEID: "hola-mundo"}, wantErr: nvd.ErrInvalidCVEID},
+		{name: "notas demasiado largas", team: "cloudsec", payload: models.RemediationPayload{CVEID: "CVE-2024-3094", Notes: &longNotes}, wantErr: ErrNotesTooLong},
+		{name: "no existe en NVD", team: "cloudsec", payload: models.RemediationPayload{CVEID: "CVE-2099-99999"}, wantErr: nvd.ErrCVENotFound},
+		{name: "NVD no disponible", team: "cloudsec", payload: models.RemediationPayload{CVEID: "CVE-2024-3094"}, nvdErr: nvd.ErrNVDUnavailable, wantErr: nvd.ErrNVDUnavailable},
 	}
 
 	for _, tt := range tests {
@@ -148,7 +158,7 @@ func TestRegisterRemediationErrores(t *testing.T) {
 			client := &fakeCVEClient{severities: map[string]string{"CVE-2024-3094": "CRITICAL"}, err: tt.nvdErr}
 			service := newTestRemediationService(repo, client)
 
-			_, _, err := service.RegisterRemediation(context.Background(), tt.payload)
+			_, _, err := service.RegisterRemediation(context.Background(), tt.team, testSub, tt.payload)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("error = %v; se esperaba %v", err, tt.wantErr)
 			}
@@ -168,7 +178,7 @@ func TestRegisterRemediationInsercionConcurrente(t *testing.T) {
 		repo.concurrent = &models.Finding{ID: "id-otro", CVEID: "CVE-2024-3094", Team: "cloudsec", Status: models.FindingStatusRemediated}
 		service := newTestRemediationService(repo, client)
 
-		finding, created, err := service.RegisterRemediation(context.Background(), models.RemediationPayload{CVEID: "CVE-2024-3094", Team: "cloudsec"})
+		finding, created, err := service.RegisterRemediation(context.Background(), "cloudsec", testSub, models.RemediationPayload{CVEID: "CVE-2024-3094"})
 		if err != nil || created || finding.ID != "id-otro" {
 			t.Errorf("se esperaba el registro de la otra petición: creado %v, error %v, %+v", created, err, finding)
 		}
@@ -179,7 +189,7 @@ func TestRegisterRemediationInsercionConcurrente(t *testing.T) {
 		repo.insertErr = errors.New("conexión perdida")
 		service := newTestRemediationService(repo, client)
 
-		if _, _, err := service.RegisterRemediation(context.Background(), models.RemediationPayload{CVEID: "CVE-2024-3094", Team: "cloudsec"}); err == nil {
+		if _, _, err := service.RegisterRemediation(context.Background(), "cloudsec", testSub, models.RemediationPayload{CVEID: "CVE-2024-3094"}); err == nil {
 			t.Error("el error del insert debía llegar al llamador")
 		}
 	})

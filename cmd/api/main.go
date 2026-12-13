@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,10 +15,13 @@ import (
 	"github.com/DiegoAll/meli-cloudsec-challenge/database/postgresql"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/cache"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/config"
+	"github.com/DiegoAll/meli-cloudsec-challenge/internal/middleware"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/nvd"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/pkg/logger"
+	"github.com/DiegoAll/meli-cloudsec-challenge/internal/pkg/token"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/repository"
 	"github.com/DiegoAll/meli-cloudsec-challenge/services"
+	"github.com/MicahParks/keyfunc/v3"
 )
 
 type application struct {
@@ -29,6 +31,7 @@ type application struct {
 	vulnerabilityController *controllers.VulnerabilityController
 	remediationController   *controllers.RemediationController
 	pendingController       *controllers.PendingController
+	middleware              *middleware.Middleware
 }
 
 func main() {
@@ -65,9 +68,23 @@ func main() {
 	}
 
 	// Conexión a PostgreSQL compartida por los repositorios
-	db, err := openDB(config.DBConfig.DSN())
+	db, err := postgresql.NewPostgresDB(config.DBConfig.DSN())
 	if err != nil {
 		log.Error("Error al conectar con PostgreSQL", "error", err)
+		nvdLimiter.Close()
+		locker.Close()
+		valkeyClient.Close()
+		os.Exit(1)
+	}
+
+	// Llaves públicas de Auth0 (JWKS) para verificar la firma de los access tokens. keyfunc las
+	// refresca en segundo plano: si Auth0 rota la llave, la API no necesita reiniciarse.
+	jwksCtx, jwksCancel := context.WithCancel(context.Background())
+	jwks, err := keyfunc.NewDefaultCtx(jwksCtx, []string{config.AuthConfig.Issuer + ".well-known/jwks.json"})
+	if err != nil {
+		log.Error("Error al cargar las llaves públicas de Auth0", "error", err)
+		jwksCancel()
+		_ = db.Close()
 		nvdLimiter.Close()
 		locker.Close()
 		valkeyClient.Close()
@@ -94,6 +111,10 @@ func main() {
 	remediationController := controllers.NewRemediationController(remediationService, log)
 	pendingController := controllers.NewPendingController(pendingService, log)
 
+	// Inicialización de middlewares
+	tokenValidator := token.NewJWTValidator(config.AuthConfig, jwks.Keyfunc)
+	authMiddleware := middleware.NewMiddleware(tokenValidator, log)
+
 	app := &application{
 		config:                  config,
 		logger:                  log,
@@ -101,6 +122,7 @@ func main() {
 		vulnerabilityController: vulnerabilityController,
 		remediationController:   remediationController,
 		pendingController:       pendingController,
+		middleware:              authMiddleware,
 	}
 
 	err = app.serve()
@@ -109,6 +131,7 @@ func main() {
 	if err := db.Close(); err != nil {
 		log.Error("Error al cerrar la conexión a PostgreSQL", "error", err)
 	}
+	jwksCancel()
 	nvdLimiter.Close()
 	locker.Close()
 	valkeyClient.Close()
@@ -117,28 +140,6 @@ func main() {
 		log.Error("Error en el servidor", "error", err)
 		os.Exit(1)
 	}
-}
-
-// openDB abre el pool de conexiones a PostgreSQL con el driver pgx y verifica que responda.
-// El DSN contiene la contraseña: no se incluye en los errores.
-func openDB(dsn string) (*sql.DB, error) {
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("no se pudo preparar la conexión: %w", err)
-	}
-
-	db.SetMaxOpenConns(10)
-	db.SetMaxIdleConns(5)
-	db.SetConnMaxIdleTime(5 * time.Minute)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := db.PingContext(ctx); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("PostgreSQL no responde: %w", err)
-	}
-
-	return db, nil
 }
 
 func (app *application) serve() error {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/DiegoAll/meli-cloudsec-challenge/internal/middleware"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/nvd"
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/pkg/utils"
 	"github.com/DiegoAll/meli-cloudsec-challenge/models"
@@ -31,21 +32,34 @@ func NewRemediationController(service services.RemediationService, logger *slog.
 // RegisterRemediation registra una vulnerabilidad remediada por un equipo (endpoint 2).
 // Responde 201 si se creó y 200 si ya estaba registrada.
 func (rc *RemediationController) RegisterRemediation(w http.ResponseWriter, r *http.Request) {
+	// El equipo y la persona salen del token, nunca del body: así nadie registra remediaciones a
+	// nombre de otro equipo (OWASP API1:2023, CWE-639) y queda quién lo hizo (no repudio).
+	userClaims, ok := middleware.ClaimsFromContext(r.Context())
+	if !ok {
+		rc.writeError(w, errors.New("autenticación requerida"), http.StatusUnauthorized)
+		return
+	}
+	if userClaims.Team == "" {
+		rc.logger.Warn("Token sin equipo asignado", "sub", userClaims.Subject)
+		rc.writeError(w, errors.New("el token no tiene un equipo asignado"), http.StatusForbidden)
+		return
+	}
+
 	var payload models.RemediationPayload
 	if err := utils.ReadJSON(w, r, &payload); err != nil {
 		rc.writeError(w, err, http.StatusBadRequest)
 		return
 	}
 
-	if payload.CVEID == "" || payload.Team == "" {
-		rc.writeError(w, errors.New("los campos cve_id y team son obligatorios"), http.StatusBadRequest)
+	if payload.CVEID == "" {
+		rc.writeError(w, errors.New("el campo cve_id es obligatorio"), http.StatusBadRequest)
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), remediationTimeout)
 	defer cancel()
 
-	finding, created, err := rc.service.RegisterRemediation(ctx, payload)
+	finding, created, err := rc.service.RegisterRemediation(ctx, userClaims.Team, userClaims.Subject, payload)
 	if err != nil {
 		rc.handleServiceError(w, err)
 		return
@@ -73,7 +87,9 @@ func (rc *RemediationController) RegisterRemediation(w http.ResponseWriter, r *h
 func (rc *RemediationController) handleServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, services.ErrTeamNotAllowed):
-		rc.writeError(w, errors.New("el equipo no está permitido"), http.StatusBadRequest)
+		// El equipo viene del token: el cliente no puede corregirlo, por eso es 403 y no 400
+		rc.logger.Warn("Equipo del token no permitido", "error", err)
+		rc.writeError(w, errors.New("el equipo del token no está permitido"), http.StatusForbidden)
 	case errors.Is(err, services.ErrNotesTooLong):
 		rc.writeError(w, services.ErrNotesTooLong, http.StatusBadRequest)
 	case errors.Is(err, nvd.ErrInvalidCVEID):
