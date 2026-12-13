@@ -187,7 +187,7 @@ func TestLoadTeamsConfig(t *testing.T) {
 		wantCount int
 		wantErr   bool
 	}{
-		{name: "equipos por defecto", wantCount: 7},
+		{name: "equipos por defecto", wantCount: 8},
 		{name: "lista propia", teams: "cloudsec,irt", wantCount: 2},
 		{name: "con espacios", teams: "cloudsec, irt", wantErr: true},
 		{name: "con mayúsculas", teams: "CloudSec", wantErr: true},

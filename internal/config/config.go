@@ -16,7 +16,7 @@ var (
 )
 
 // Equipos de seguridad que pueden registrar vulnerabilidades corregidas, si ALLOWED_TEAMS no se define.
-const defaultAllowedTeams = "websec,obsec,infrasec,datasec,cryptosec,irt,cloudsec"
+const defaultAllowedTeams = "websec,obsec,infrasec,datasec,cryptosec,irt,cloudsec,evaluacion"
 
 var teamPattern = regexp.MustCompile(`^[a-z0-9-]{2,32}$`)
 
