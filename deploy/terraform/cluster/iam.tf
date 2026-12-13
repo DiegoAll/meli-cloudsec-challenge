@@ -80,6 +80,6 @@ resource "google_artifact_registry_repository_iam_member" "github_push" {
 
 resource "google_project_iam_member" "github_gke" {
   project = var.project_id
-  role    = "roles/container.developer"
+  role    = "roles/container.clusterViewer"
   member  = "serviceAccount:${google_service_account.github_deployer.email}"
 }

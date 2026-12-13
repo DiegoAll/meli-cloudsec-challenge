@@ -353,7 +353,7 @@ jobs:
           INGRESS_IP_NAME: vuln-tracker-ip
           SSL_POLICY_NAME: vuln-tracker-tls
         run: |
-          kubectl apply -f 00-namespace.yaml -f 10-rbac.yaml -f 20-networkpolicies.yaml -f 30-postgres.yaml -f 35-valkey.yaml
+          kubectl apply -f 10-rbac.yaml -f 20-networkpolicies.yaml -f 30-postgres.yaml -f 35-valkey.yaml
           envsubst '${IMAGE}' < 40-api.yaml | kubectl apply -f -
           envsubst '${DOMAIN} ${INGRESS_IP_NAME} ${SSL_POLICY_NAME}' < 50-ingress.yaml | kubectl apply -f -
       # RollingUpdate con readiness probe y PodDisruptionBudget; si el rollout falla, se revierte.
