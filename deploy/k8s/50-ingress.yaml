@@ -1,0 +1,52 @@
+# Entrada pública con HTTPS: balanceador HTTP(S) global de Google + certificado administrado.
+# ${DOMAIN} sale del output ingress_domain de Terraform (p. ej. 34-120-5-10.sslip.io).
+# ${INGRESS_IP_NAME} y ${SSL_POLICY_NAME} salen de los outputs ingress_ip_name y ssl_policy_name.
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: api-cert
+  namespace: vuln-tracker
+spec:
+  domains:
+    - ${DOMAIN}
+---
+# Redirección HTTP → HTTPS y política TLS moderna (TLS 1.2+).
+apiVersion: networking.gke.io/v1beta1
+kind: FrontendConfig
+metadata:
+  name: api-frontend
+  namespace: vuln-tracker
+spec:
+  sslPolicy: ${SSL_POLICY_NAME}
+  redirectToHttps:
+    enabled: true
+    responseCodeName: MOVED_PERMANENTLY_DEFAULT
+---
+# Health check del balanceador contra /health/ready (por defecto consulta "/", que responde 404).
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: api-backend
+  namespace: vuln-tracker
+spec:
+  healthCheck:
+    type: HTTP
+    requestPath: /health/ready
+    port: 8080
+  timeoutSec: 30
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  namespace: vuln-tracker
+  annotations:
+    kubernetes.io/ingress.class: gce
+    kubernetes.io/ingress.global-static-ip-name: ${INGRESS_IP_NAME}
+    networking.gke.io/managed-certificates: api-cert
+    networking.gke.io/v1beta1.FrontendConfig: api-frontend
+spec:
+  defaultBackend:
+    service:
+      name: api
+      port: { number: 80 }
