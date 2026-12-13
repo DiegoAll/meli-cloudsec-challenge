@@ -332,6 +332,10 @@ jobs:
         with:
           cluster_name: ${{ env.GKE_CLUSTER }}
           location: ${{ env.GKE_ZONE }}
+      # cosign lee la firma desde Artifact Registry: necesita las credenciales de Docker para el registro.
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Autenticar Docker en Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
       - uses: sigstore/cosign-installer@v3
       # Solo se despliega una imagen firmada por este mismo workflow desde un tag de versión.
       - name: Verificar la firma antes de desplegar
