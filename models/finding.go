@@ -25,10 +25,9 @@ type Finding struct {
 	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
-// RemediationPayload es el body del endpoint 2. El equipo llega en el body mientras no exista
-// autenticación; después saldrá del token (riesgo documentado en SECURITY.md).
+// RemediationPayload es el body del endpoint 2. El equipo y la persona no van en el body: salen del
+// access token. Si el cliente envía "team", ReadJSON lo rechaza como campo no permitido.
 type RemediationPayload struct {
 	CVEID string  `json:"cve_id"`
-	Team  string  `json:"team"`
 	Notes *string `json:"notes,omitempty"`
 }
