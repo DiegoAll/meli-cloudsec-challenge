@@ -1,0 +1,349 @@
+openapi: 3.1.0
+info:
+  title: vuln-tracker
+  version: 1.0.0
+  summary: Vulnerabilidades de NIST NVD por severidad y registro de las remediadas por equipo.
+  description: |
+    Fuente de datos: NIST National Vulnerability Database (NVD), CVE API 2.0. La severidad se toma de
+    CVSS v3 (`baseSeverity`); los CVE sin puntaje CVSS v3 se reportan como `UNKNOWN`.
+
+    **Autenticación:** access token de Auth0 (OAuth 2.0 Authorization Code con PKCE). Usa el botón
+    *Authorize* e inicia sesión con tu cuenta corporativa de Google. El equipo del usuario viaja en el
+    token (claim `https://vuln-tracker/team`): no se envía en el body.
+
+    Todas las respuestas usan el mismo envoltorio: `{ "error": bool, "message": string, "data": ... }`.
+    Los errores 5xx no incluyen detalles internos.
+servers:
+  - url: /
+    description: El mismo servidor que entrega esta documentación
+
+tags:
+  - name: vulnerabilities
+    description: Resúmenes de vulnerabilidades de NIST NVD y registro de remediadas
+  - name: health
+    description: Probes de salud (públicas)
+
+paths:
+  /api/v1/vulnerabilities/summary:
+    get:
+      tags: [vulnerabilities]
+      operationId: getVulnerabilitySummary
+      summary: Total de vulnerabilidades de NVD por severidad (endpoint 1)
+      description: |
+        Se sirve desde caché. Si NVD no responde, se entrega la última copia guardada con `stale: true`.
+        Requiere el permiso `read:vulnerabilities`.
+      security:
+        - auth0: [read:vulnerabilities]
+      responses:
+        '200':
+          description: Resumen por severidad
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/JSONResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SeveritySummary' }
+              example:
+                error: false
+                message: Resumen de vulnerabilidades por severidad
+                data:
+                  total: 312450
+                  by_severity: { CRITICAL: 21034, HIGH: 68210, MEDIUM: 101876, LOW: 8123, UNKNOWN: 113207 }
+                  cvss_version: '3.x'
+                  source: NIST NVD
+                  generated_at: '2026-12-12T22:00:00Z'
+                  stale: false
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/vulnerabilities/remediated:
+    post:
+      tags: [vulnerabilities]
+      operationId: registerRemediation
+      summary: Registrar una vulnerabilidad remediada por el equipo del token (endpoint 2)
+      description: |
+        El CVE debe existir en NIST NVD; de ahí se toma la severidad. El equipo sale del token y quien
+        remedia, del `sub`: enviar `team` en el body se rechaza con 400.
+        Responde 201 si se crea el registro y 200 si el equipo ya lo tenía como remediado.
+        Requiere el permiso `write:remediations` y un equipo asignado en el token.
+      security:
+        - auth0: [write:remediations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RemediationPayload' }
+            example:
+              cve_id: CVE-2021-44228
+              notes: Log4j actualizado a 2.17.1 en todos los servicios
+      responses:
+        '201':
+          description: Vulnerabilidad remediada registrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FindingResponse' }
+              example:
+                error: false
+                message: Vulnerabilidad remediada registrada
+                data:
+                  id: 3f1c9a52-6a1e-4c8e-9b0e-2b7d4f0a9c11
+                  cve_id: CVE-2021-44228
+                  team: evaluacion
+                  severity: CRITICAL
+                  status: REMEDIATED
+                  notes: Log4j actualizado a 2.17.1 en todos los servicios
+                  created_by: google-oauth2|108813615043553100335
+                  remediated_by: google-oauth2|108813615043553100335
+                  remediated_at: '2026-12-12T22:10:00Z'
+                  created_at: '2026-12-12T22:10:00Z'
+                  updated_at: '2026-12-12T22:10:00Z'
+        '200':
+          description: El equipo ya tenía la vulnerabilidad registrada como remediada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FindingResponse' }
+        '400':
+          description: |
+            Body inválido: JSON mal formado, campo no permitido (por ejemplo `team`), falta `cve_id`,
+            formato de CVE inválido o notas de más de 1000 caracteres.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JSONResponse' }
+              example: { error: true, message: el campo cve_id es obligatorio }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Falta el permiso, el token no tiene equipo asignado o su equipo no está permitido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JSONResponse' }
+              example: { error: true, message: el token no tiene un equipo asignado }
+        '404':
+          description: El CVE no existe en NIST NVD
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JSONResponse' }
+              example: { error: true, message: el CVE no existe en NIST NVD }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/vulnerabilities/pending:
+    get:
+      tags: [vulnerabilities]
+      operationId: getPendingSummary
+      summary: Total por severidad sin las vulnerabilidades remediadas (endpoint 3)
+      description: |
+        Resumen del endpoint 1 menos los CVE distintos remediados. Sin `team` resta las remediadas por
+        toda la organización; con `team`, solo las de ese equipo. `remediated` indica lo que se restó.
+        Requiere el permiso `read:vulnerabilities`.
+      security:
+        - auth0: [read:vulnerabilities]
+      parameters:
+        - name: team
+          in: query
+          required: false
+          description: Equipo cuyas remediaciones se restan. Debe estar en la lista de equipos permitidos.
+          schema:
+            type: string
+            examples: [cloudsec, evaluacion]
+      responses:
+        '200':
+          description: Resumen de pendientes por severidad
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/JSONResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PendingSummary' }
+              example:
+                error: false
+                message: Resumen de vulnerabilidades pendientes por severidad
+                data:
+                  total: 312449
+                  by_severity: { CRITICAL: 21033, HIGH: 68210, MEDIUM: 101876, LOW: 8123, UNKNOWN: 113207 }
+                  remediated: { CRITICAL: 1, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 }
+                  team: evaluacion
+                  cvss_version: '3.x'
+                  source: NIST NVD
+                  generated_at: '2026-12-12T22:00:00Z'
+                  stale: false
+        '400':
+          description: El equipo no está permitido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JSONResponse' }
+              example: { error: true, message: el equipo no está permitido }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /health/live:
+    get:
+      tags: [health]
+      operationId: liveness
+      summary: Liveness, el proceso está vivo
+      security: []
+      responses:
+        '200':
+          description: Servicio en ejecución
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JSONResponse' }
+              example: { error: false, message: Servicio en ejecución, data: { status: ok } }
+
+  /health/ready:
+    get:
+      tags: [health]
+      operationId: readiness
+      summary: Readiness, las dependencias (Valkey y PostgreSQL) responden
+      security: []
+      responses:
+        '200':
+          description: Servicio listo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JSONResponse' }
+              example: { error: false, message: Servicio listo, data: { valkey: ok, postgres: ok } }
+        '503':
+          description: Alguna dependencia no responde; el detalle del error no se expone
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JSONResponse' }
+              example: { error: true, message: Servicio no está listo, data: { valkey: ok, postgres: no disponible } }
+
+components:
+  securitySchemes:
+    auth0:
+      type: oauth2
+      description: |
+        Access token de Auth0 (JWT RS256, `typ: at+jwt`). La API valida firma (JWKS), `iss`, `aud`
+        (`https://vuln-tracker.api`) y `exp`, y lee los permisos de `permissions` o `scope`.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://vuln-tracker.us.auth0.com/authorize
+          tokenUrl: https://vuln-tracker.us.auth0.com/oauth/token
+          scopes:
+            read:vulnerabilities: Consultar los resúmenes (endpoints 1 y 3)
+            write:remediations: Registrar vulnerabilidades remediadas (endpoint 2)
+
+  responses:
+    Unauthorized:
+      description: Token ausente, mal formado, expirado o emitido para otra API
+      headers:
+        WWW-Authenticate:
+          description: 'RFC 6750, por ejemplo: Bearer error="invalid_token"'
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/JSONResponse' }
+          example: { error: true, message: Autenticación fallida }
+    Forbidden:
+      description: El token no tiene el permiso requerido
+      headers:
+        WWW-Authenticate:
+          description: 'RFC 6750: Bearer error="insufficient_scope"'
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/JSONResponse' }
+          example: { error: true, message: Permisos insuficientes }
+    ServiceUnavailable:
+      description: NIST NVD no está disponible y no hay copia en caché
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/JSONResponse' }
+          example: { error: true, message: error interno del servidor }
+
+  schemas:
+    JSONResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: boolean }
+        message: { type: string }
+        data: {}
+
+    Severity:
+      type: string
+      enum: [CRITICAL, HIGH, MEDIUM, LOW, UNKNOWN]
+
+    SeverityCounts:
+      type: object
+      description: Conteo por severidad CVSS v3
+      properties:
+        CRITICAL: { type: integer, minimum: 0 }
+        HIGH: { type: integer, minimum: 0 }
+        MEDIUM: { type: integer, minimum: 0 }
+        LOW: { type: integer, minimum: 0 }
+        UNKNOWN: { type: integer, minimum: 0 }
+
+    SeveritySummary:
+      type: object
+      required: [total, by_severity, cvss_version, source, generated_at, stale]
+      properties:
+        total: { type: integer, minimum: 0 }
+        by_severity: { $ref: '#/components/schemas/SeverityCounts' }
+        cvss_version: { type: string, examples: ['3.x'] }
+        source: { type: string, examples: [NIST NVD] }
+        generated_at: { type: string, format: date-time }
+        stale:
+          type: boolean
+          description: true si NVD no respondió y se entregó la última copia guardada (de la fecha generated_at)
+
+    PendingSummary:
+      type: object
+      required: [total, by_severity, remediated, cvss_version, source, generated_at, stale]
+      properties:
+        total: { type: integer, minimum: 0 }
+        by_severity: { $ref: '#/components/schemas/SeverityCounts' }
+        remediated:
+          $ref: '#/components/schemas/SeverityCounts'
+          description: Lo que se restó por severidad
+        team:
+          type: string
+          description: Solo si se filtró por equipo
+        cvss_version: { type: string, examples: ['3.x'] }
+        source: { type: string, examples: [NIST NVD] }
+        generated_at: { type: string, format: date-time }
+        stale: { type: boolean }
+
+    RemediationPayload:
+      type: object
+      additionalProperties: false
+      required: [cve_id]
+      properties:
+        cve_id:
+          type: string
+          pattern: '^CVE-\d{4}-\d{4,19}$'
+          description: Se normaliza a mayúsculas
+          examples: [CVE-2021-44228]
+        notes:
+          type: string
+          maxLength: 1000
+
+    Finding:
+      type: object
+      required: [id, cve_id, team, severity, status, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        cve_id: { type: string }
+        team: { type: string }
+        severity: { $ref: '#/components/schemas/Severity' }
+        status: { type: string, enum: [OPEN, REMEDIATED] }
+        source: { type: string, description: Imagen de origen cuando el hallazgo viene de un escaneo }
+        notes: { type: string }
+        created_by: { type: string, description: sub del token de quien lo creó }
+        remediated_by: { type: string, description: sub del token de quien lo remedió }
+        remediated_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    FindingResponse:
+      allOf:
+        - $ref: '#/components/schemas/JSONResponse'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/Finding' }
