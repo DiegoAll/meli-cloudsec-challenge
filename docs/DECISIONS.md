@@ -37,6 +37,8 @@ Registro de las decisiones tomadas en el proyecto: qué se decidió, por qué y 
 | ADR-027 | Kyverno para exigir la firma de la imagen al admitir el pod | Aceptada |
 | ADR-028 | Log de auditoría por petición | Aceptada |
 | ADR-029 | Cuarto nodo en el clúster | Aceptada |
+| ADR-030 | Tablero web complementario en `frontend/` | Aceptada |
+| ADR-031 | Listado de remediaciones solo del equipo del token | Aceptada |
 
 ---
 
@@ -391,6 +393,34 @@ El código vive bajo `internal/`. El compilador de Go no permite que otro módul
 **Por qué.** Deja margen para Kyverno y para que Falco entre en cualquier nodo después de un reemplazo, por unos USD 9 más al mes (ver [COST.md](COST.md)).
 
 **Descartado.** Bajar las solicitudes de CPU de Falco o de los componentes de GKE (riesgo de que se queden sin CPU bajo carga) y nodos más grandes (cambiar el tipo de máquina recrea el node pool).
+
+## ADR-030 · Tablero web complementario en `frontend/`
+
+**Contexto.** El reto pide una API, y por sí sola no muestra para qué sirve: un equipo consulta cifras, registra lo que corrigió y ve lo que le queda pendiente.
+
+**Decisión.** Un tablero en React que solo consume la API, como complemento y no como parte del alcance del reto: resumen por severidad (endpoint 1), riesgo pendiente del equipo (endpoint 3), registro de corregidas (endpoint 2) y listado (FR-006). El repositorio se separa en `backend/` y `frontend/`.
+
+**Por qué.**
+- Da contexto de aplicación de gestión de vulnerabilidades sin cambiar los tres endpoints del reto.
+- Vite, React, TypeScript y Ant Design: el mismo stack de otros proyectos, con tipos que siguen el contrato OpenAPI.
+- Inicio de sesión con Auth0 (Authorization Code con PKCE) y token en memoria, no en `localStorage`. El equipo se muestra desde el token, pero lo decide la API.
+- Sin CORS: en local Vite envía `/api` a la API y en GKE el Ingress sirve ambos en el mismo dominio.
+- Las dependencias pasan por `npm audit` en el pipeline; React Router y Vite se subieron de versión mayor porque las anteriores tenían vulnerabilidades conocidas. La tipografía va en el bundle, sin cargar fuentes de terceros.
+
+**Descartado.** Bootstrap (se ve como plantilla y cuesta acercarlo al estilo buscado) y replicar Andes, el design system de Mercado Libre, que no es público.
+
+**Evolución.** Desplegarlo en GKE en su propio pod con nginx sin privilegios, con la misma cadena de firma, admisión con Kyverno y NetworkPolicies que la API.
+
+## ADR-031 · Listado de remediaciones solo del equipo del token
+
+**Decisión.** `GET /api/v1/vulnerabilities/remediated` lista solo las remediaciones del equipo del token, paginadas con `limit` (50 por defecto, máximo 100) y `offset`, y entrega el total para paginar.
+
+**Por qué.**
+- Las notas y quién registró cada remediación son información del equipo: no se exponen a otros equipos (OWASP API1:2023).
+- El tope de `limit` evita respuestas sin límite (OWASP API4:2023). El orden por fecha y luego por id hace que las páginas no repitan ni salten registros.
+- Usa el permiso `read:vulnerabilities`, el mismo de los resúmenes: no hace falta un permiso nuevo en Auth0.
+
+**Descartado.** Un filtro `?team=` como el del endpoint 3, que dejaría ver las notas y los autores de otros equipos. Para mostrar quién registró cada una se usa el `sub` del token, recortado en el tablero, en lugar de agregar el correo al token, que sumaría un dato personal.
 
 ---
 
