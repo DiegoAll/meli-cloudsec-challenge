@@ -22,9 +22,10 @@
 # `terraform output` en deploy/terraform/cluster. No son secretos:
 #   GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_SERVICE_ACCOUNT, INGRESS_DOMAIN
 #
-# El código Go vive en backend/. El pipeline existe antes que el código: los jobs de Go se omiten
-# mientras no haya backend/go.mod y los de imagen mientras no haya backend/Dockerfile (quedan en
-# "skipped", no en rojo). gitleaks y Checkov corren desde el primer PR sobre lo que ya existe
+# El código Go vive en backend/ y el tablero en frontend/. El pipeline existe antes que el código: los
+# jobs de Go se omiten mientras no haya backend/go.mod, los del frontend mientras no haya
+# frontend/package.json y los de imagen mientras no haya backend/Dockerfile (quedan en "skipped", no
+# en rojo). gitleaks y Checkov corren desde el primer PR sobre lo que ya existe
 # (historial, Terraform y manifiestos de Kubernetes).
 
 name: pipeline
@@ -68,12 +69,14 @@ jobs:
     timeout-minutes: 2
     outputs:
       go: ${{ steps.files.outputs.go }}
+      frontend: ${{ steps.files.outputs.frontend }}
       dockerfile: ${{ steps.files.outputs.dockerfile }}
     steps:
       - uses: actions/checkout@v6
       - id: files
         run: |
           echo "go=$([ -f backend/go.mod ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "frontend=$([ -f frontend/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "dockerfile=$([ -f backend/Dockerfile ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   # ---------------------------------------------------------------------------
@@ -133,39 +136,57 @@ jobs:
           name: sarif-gosec
           path: backend/gosec.sarif
 
+  # Una ejecución por lenguaje: Go en backend/ y TypeScript en frontend/. Si un lenguaje no existe todavía
+  # en el repositorio, su ejecución se omite.
   sast-codeql:
-    name: SAST (CodeQL)
+    name: SAST (CodeQL ${{ matrix.language }})
     needs: [detect]
-    if: needs.detect.outputs.go == 'true'
+    if: needs.detect.outputs.go == 'true' || needs.detect.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       security-events: write
       actions: read # CodeQL consulta los datos de la ejecución del workflow
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            source-root: backend
+            build-mode: autobuild
+            present: go
+          - language: javascript-typescript
+            source-root: frontend
+            build-mode: none # TypeScript se analiza sin compilar
+            present: frontend
     steps:
       - uses: actions/checkout@v6
+        if: needs.detect.outputs[matrix.present] == 'true'
       - uses: actions/setup-go@v6
+        if: matrix.language == 'go' && needs.detect.outputs.go == 'true'
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
       - uses: github/codeql-action/init@v4
+        if: needs.detect.outputs[matrix.present] == 'true'
         with:
-          languages: go
-          source-root: backend
-          build-mode: autobuild
+          languages: ${{ matrix.language }}
+          source-root: ${{ matrix.source-root }}
+          build-mode: ${{ matrix.build-mode }}
           queries: security-extended
       # En repositorios privados sin GitHub Code Security no se pueden subir los resultados a la
       # pestaña Security: se guardan como artefacto SARIF.
       - uses: github/codeql-action/analyze@v4
+        if: needs.detect.outputs[matrix.present] == 'true'
         with:
           upload: never
-          output: codeql-results
+          output: codeql-results-${{ matrix.language }}
       - uses: actions/upload-artifact@v5
-        if: always()
+        if: always() && needs.detect.outputs[matrix.present] == 'true'
         with:
-          name: sarif-codeql
-          path: codeql-results
+          name: sarif-codeql-${{ matrix.language }}
+          path: codeql-results-${{ matrix.language }}
 
   # ---------------------------------------------------------------------------
   # SCA
@@ -190,6 +211,36 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}
           govulncheck ./...
+
+  # ---------------------------------------------------------------------------
+  # Frontend: dependencias, SCA y build
+  # ---------------------------------------------------------------------------
+  frontend:
+    name: frontend (npm audit y build)
+    needs: [detect]
+    if: needs.detect.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # Instala exactamente lo del lockfile y sin ejecutar scripts de instalación de los paquetes
+      # (un paquete comprometido no corre código en el runner al instalarse).
+      - name: Dependencias (npm ci)
+        run: npm ci --ignore-scripts
+      # Falla con vulnerabilidades altas o críticas en las dependencias, como Grype en la imagen.
+      - name: SCA (npm audit)
+        run: npm audit --audit-level=high
+      # tsc en modo estricto y build de producción con Vite
+      - name: Tipos y build
+        run: npm run build
 
   # ---------------------------------------------------------------------------
   # Secretos
@@ -241,7 +292,7 @@ jobs:
     name: imagen (build, SBOM y Grype)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [detect, build-test, sast-gosec, sast-codeql, sca, secrets, iac]
+    needs: [detect, build-test, sast-gosec, sast-codeql, sca, frontend, secrets, iac]
     # Corre si ninguno de los controles falló (los omitidos por falta de código no bloquean)
     # y si ya existe el Dockerfile.
     if: ${{ !cancelled() && !failure() && needs.detect.outputs.dockerfile == 'true' }}
