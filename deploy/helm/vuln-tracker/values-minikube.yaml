@@ -1,0 +1,22 @@
+# minikube: imágenes construidas o descargadas en el Docker local y cargadas con "minikube image load".
+#   helm install vuln-tracker deploy/helm/vuln-tracker -n vuln-tracker -f deploy/helm/vuln-tracker/values-minikube.yaml
+api:
+  replicas: 2
+  image:
+    repository: vuln-tracker-api
+    tag: local
+    pullPolicy: Never
+
+db:
+  storage: 1Gi
+
+cache:
+  image: us-east1-docker.pkg.dev/project-2a03a444-1034-4078-a25/vuln-tracker/valkey:9.2
+  pullPolicy: Never
+
+networkPolicies:
+  enabled: true
+  apiIngressCIDRs: []
+
+ingress:
+  enabled: false

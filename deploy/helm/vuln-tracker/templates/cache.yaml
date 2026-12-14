@@ -1,0 +1,103 @@
+# Valkey como caché compartida entre las réplicas de la API. Sin persistencia.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cache-config
+  labels:
+    {{- include "vuln-tracker.labels" (dict "root" . "component" "cache") | nindent 4 }}
+data:
+  valkey.conf: |
+    # La contraseña viene del Secret montado como archivo, no de la línea de comandos.
+    include /etc/valkey/secret/auth.conf
+    bind * -::*
+    port 6379
+    dir /data
+    save ""
+    appendonly no
+    maxmemory 96mb
+    maxmemory-policy allkeys-lru
+    rename-command CONFIG ""
+    rename-command DEBUG ""
+    rename-command FLUSHALL ""
+    rename-command FLUSHDB ""
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cache
+  labels:
+    {{- include "vuln-tracker.labels" (dict "root" . "component" "cache") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "vuln-tracker.selector" (dict "component" "cache") | nindent 4 }}
+  ports:
+    - { name: valkey, port: 6379, targetPort: valkey }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cache
+  labels:
+    {{- include "vuln-tracker.labels" (dict "root" . "component" "cache") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "vuln-tracker.selector" (dict "component" "cache") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vuln-tracker.labels" (dict "root" . "component" "cache") | nindent 8 }}
+    spec:
+      serviceAccountName: cache
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532 # usuario nonroot de la imagen DHI
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: valkey
+          image: {{ .Values.cache.image }}
+          imagePullPolicy: {{ .Values.cache.pullPolicy }}
+          args: ["valkey-server", "/etc/valkey/valkey.conf"]
+          ports:
+            - { name: valkey, containerPort: 6379 }
+          env:
+            # valkey-cli lee la contraseña de esta variable: no aparece en los argumentos de la probe.
+            - name: VALKEYCLI_AUTH
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.cache.secretName }}, key: VALKEY_PASSWORD }
+          securityContext:
+            {{- include "vuln-tracker.containerSecurityContext" . | nindent 12 }}
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "valkey-cli ping | grep -q PONG"]
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket: { port: valkey }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            {{- toYaml .Values.cache.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/valkey/valkey.conf, subPath: valkey.conf, readOnly: true }
+            - { name: secret, mountPath: /etc/valkey/secret, readOnly: true }
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: config
+          configMap: { name: cache-config }
+        - name: secret
+          secret:
+            secretName: {{ .Values.cache.secretName }}
+            items:
+              - { key: auth.conf, path: auth.conf }
+            defaultMode: 0440
+        - name: data
+          emptyDir: { sizeLimit: 64Mi }
