@@ -2,16 +2,28 @@
 
 Registro de los cambios de cada versión. Cada versión publicada tiene su tag de Git (`vMAJOR.MINOR.PATCH`) y sigue Versionamiento Semántico: el número mayor cambia cuando se rompe el contrato de la API, el menor cuando se agregan funcionalidades y el de parche con las correcciones. Mientras el proyecto está en `0.x`, la API todavía puede cambiar; `1.0.0` se libera cuando la solución haya pasado por revisión.
 
-## [0.1.1] · 2026-12-14
+## [0.2.0] · 2026-12-14
 
-Versión entregada para el reto. No cambia el código respecto a `0.1.0`: completa la documentación.
+Versión entregada para el reto. Agrega el listado de remediaciones, un tablero web complementario y la documentación completa.
+
+### Agregado
+
+- **Listado de remediaciones** (FR-006): `GET /api/v1/vulnerabilities/remediated` devuelve las vulnerabilidades corregidas por el equipo del token, de la más reciente a la más antigua, paginadas con `limit` (50 por defecto, máximo 100) y `offset`. Cada equipo ve solo las suyas (ADR-031).
+- **Tablero web complementario** (EX-014) en React, TypeScript y Ant Design: resumen por severidad, riesgo pendiente del equipo, registro de vulnerabilidades corregidas y listado. Inicia sesión con Auth0 (PKCE, token en memoria) y solo consume la API: los tres endpoints del reto no cambian (ADR-030).
+- **Controles del frontend en el pipeline** (NFR-018): `npm ci` sin scripts de instalación, `npm audit` y build con TypeScript estricto; CodeQL analiza también TypeScript.
+
+### Cambiado
+
+- El código Go pasa a `backend/` y el tablero vive en `frontend/`; el pipeline, Docker Compose y la documentación apuntan a las rutas nuevas. El código y los imports de Go no cambian.
+- Logo de VulnTracker en la pantalla de login de Auth0, en Swagger UI y en el tablero.
 
 ### Documentación
 
 - README con el cumplimiento del reto, la arquitectura de software y de despliegue, la metodología de trabajo y los controles de seguridad en Kubernetes.
 - Diagramas de arquitectura de software, de despliegue en GKE y del pipeline DevSecOps.
 - Tablero de postura de seguridad: 31 hallazgos de las herramientas clasificados y con decisión documentada en [VULNERABILITIES.md](docs/VULNERABILITIES.md).
-- Diseño, decisiones de arquitectura (ADR-001 a ADR-029), controles de seguridad, uso de IA, costos y evolución.
+- Colección de Postman con pruebas de los tres endpoints y de los controles.
+- Diseño, decisiones de arquitectura (ADR-001 a ADR-031), controles de seguridad, uso de IA, costos y evolución.
 
 ## [0.1.0] · 2026-12-14
 
@@ -59,6 +71,6 @@ Primera versión desplegada en GKE desde el pipeline.
 - Errores de escritura de respuestas registrados en `SystemController` (gosec G104, VULN-021 a VULN-023).
 - `ReadJSON` rechaza campos no definidos y cuerpos de más de 1 MB; `ErrorJSON` no expone detalles internos en errores 5xx (OWASP API3, API4 y API8).
 
-[0.1.1]: https://github.com/DiegoAll/meli-cloudsec-challenge/releases/tag/v0.1.1
+[0.2.0]: https://github.com/DiegoAll/meli-cloudsec-challenge/releases/tag/v0.2.0
 [0.1.0]: https://github.com/DiegoAll/meli-cloudsec-challenge/releases/tag/v0.1.0
 [0.0.1]: https://github.com/DiegoAll/meli-cloudsec-challenge/releases/tag/v0.0.1
