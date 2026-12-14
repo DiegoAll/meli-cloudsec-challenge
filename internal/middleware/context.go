@@ -10,7 +10,10 @@ import (
 // paquete podría usar el mismo texto y pisar el valor.
 type contextKey string
 
-const userClaimsKey contextKey = "userClaims"
+const (
+	userClaimsKey contextKey = "userClaims"
+	auditEntryKey contextKey = "auditEntry"
+)
 
 // ClaimsFromContext retorna los claims que AuthTokenMiddleware dejó en el contexto.
 func ClaimsFromContext(ctx context.Context) (*token.Claims, bool) {
@@ -21,4 +24,10 @@ func ClaimsFromContext(ctx context.Context) (*token.Claims, bool) {
 // WithClaims agrega claims al contexto. Lo usan las pruebas de los controladores.
 func WithClaims(ctx context.Context, userClaims *token.Claims) context.Context {
 	return context.WithValue(ctx, userClaimsKey, userClaims)
+}
+
+// auditEntryFromContext retorna el registro de auditoría que AuditLog dejó en el contexto.
+func auditEntryFromContext(ctx context.Context) (*auditEntry, bool) {
+	entry, ok := ctx.Value(auditEntryKey).(*auditEntry)
+	return entry, ok && entry != nil
 }

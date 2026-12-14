@@ -36,6 +36,9 @@ func (app *application) routes() http.Handler {
 
 	// Grupo de rutas de la versión 1 de la API
 	mux.Route("/api/v1", func(r chi.Router) {
+		// Una línea de auditoría por petición, incluidos los intentos rechazados: va antes de la autenticación
+		r.Use(app.middleware.AuditLog)
+
 		// Todas las rutas de la API exigen un access token válido de Auth0
 		r.Use(app.middleware.AuthTokenMiddleware)
 

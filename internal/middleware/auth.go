@@ -54,6 +54,12 @@ func (mw *Middleware) AuthTokenMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
+		// Se anota quién hizo la petición para el log de auditoría (AuditLog).
+		if entry, ok := auditEntryFromContext(r.Context()); ok {
+			entry.subject = userClaims.Subject
+			entry.team = userClaims.Team
+		}
+
 		// Se añaden los claims del token al contexto para que los handlers posteriores accedan a ellos.
 		ctx := context.WithValue(r.Context(), userClaimsKey, userClaims)
 		next.ServeHTTP(w, r.WithContext(ctx))
