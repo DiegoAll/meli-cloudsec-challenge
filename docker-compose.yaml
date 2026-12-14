@@ -35,7 +35,8 @@ services:
 
   cache:
     # Requiere: gcloud auth configure-docker us-east1-docker.pkg.dev
-    image: us-east1-docker.pkg.dev/project-2a03a444-1034-4078-a25/vuln-tracker/valkey:9.2@sha256:591c4733d2b0d79922327cdfdbe6769922ce9ac5d89cc5b768835824a90a1968
+    # Imagen oficial pública: cualquiera puede levantar el entorno local sin acceso al registry privado. En GKE se usa la imagen endurecida (DHI) de Artifact Registry.
+    image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
     user: "65532:65532"
     command: ["valkey-server", "--requirepass", "${VALKEY_PASSWORD}", "--save", "", "--appendonly", "no", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
     read_only: true
