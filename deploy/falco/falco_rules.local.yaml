@@ -1,0 +1,208 @@
+# Reglas propias de vuln-tracker [custom]. Se cargan después de las oficiales (falco_rules.yaml), así que
+# pueden usar sus macros (spawned_process, container, open_write, outbound). Aquí van reglas nuevas y, si
+# hace falta, excepciones a las oficiales para reducir falsos positivos, sin editar el archivo original:
+#
+#   - rule: <nombre de una regla oficial>
+#     exceptions:
+#       - name: <nombre>
+#         fields: [k8s.ns.name, container.image.repository]
+#         values: [[kube-system, <imagen>]]
+#     override:
+#       exceptions: append
+#
+# Cada regla tiene su macro con el criterio de detección, para poder reutilizarlo o ajustarlo sin tocar la regla.
+
+# ---------------------------------------------------------------------------
+# Comando y control: túneles con ngrok
+# ---------------------------------------------------------------------------
+
+- list: ngrok_outbound_destination_domains
+  items: [ngrok-free.app, www.ngrok.com, ngrok.com, ngrok.io, ngrok.dev]
+
+- macro: ngrok_outbound_connection
+  condition: >
+    evt.type = connect and outbound
+    and fd.sip.name in (ngrok_outbound_destination_domains)
+    and not proc.cmdline startswith falco
+
+- rule: Connect to NGROK Service [custom]
+  desc: Detects connections to the NGROK service, commonly used to expose internal services or open a command and control channel.
+  condition: ngrok_outbound_connection
+  enabled: true
+  output: >
+    Connection to NGROK detected [custom] (command=%proc.cmdline connection=%fd.name IP=%fd.sip.name pid=%proc.pid
+    user=%user.name user_loginuid=%user.loginuid container_id=%container.id image=%container.image.repository)
+  priority: INFO
+  tags: [network, mitre_command_and_control, T1572, custom_rule]
+
+- macro: ngrok_service_activity
+  condition: >
+    proc.cmdline contains "ngrok authtoken" or proc.cmdline contains "ngrok http" or proc.cmdline contains "ngrok tcp"
+    or proc.cmdline contains "ngrok tls" or proc.cmdline contains "ngrok tunnel" or proc.cmdline contains "ngrok start"
+    or fd.name = /root/.ngrok2/ngrok.yml or proc.cmdline glob 'wget .ngrok'
+
+- rule: Ngrok service download/configuration/start [custom]
+  desc: Detects the download, configuration or start of the ngrok service.
+  condition: spawned_process and ngrok_service_activity
+  enabled: true
+  output: >
+    ngrok service download/configuration/start detected [custom] (command=%proc.cmdline connection=%fd.name IP=%fd.sip.name
+    pid=%proc.pid user=%user.name user_loginuid=%user.loginuid container_id=%container.id container_name=%container.name
+    image=%container.image.repository)
+  priority: INFO
+  tags: [host, container, network, mitre_command_and_control, T1572, custom_rule]
+
+# ---------------------------------------------------------------------------
+# Herramientas de ataque contra Kubernetes
+# ---------------------------------------------------------------------------
+
+- list: kubernetes_malicious_binaries
+  items: [peirates, kubeshark]
+
+- macro: kubernetes_malicious_procs
+  condition: proc.name in (kubernetes_malicious_binaries)
+
+- rule: Launch malicious Kubernetes Tools inside a Node [custom]
+  desc: Detects the execution of offensive or penetration testing tools for Kubernetes inside a container.
+  condition: spawned_process and container and kubernetes_malicious_procs
+  enabled: true
+  output: >
+    Kubernetes malicious process launched in container [custom] (user=%user.name user_loginuid=%user.loginuid
+    command=%proc.cmdline container_id=%container.id container_name=%container.name
+    image=%container.image.repository:%container.image.tag Custom_Tags=IRT_Alert)
+  priority: NOTICE
+  tags: [process, container, mitre_discovery, IRT_Alert, custom_rule]
+
+# ---------------------------------------------------------------------------
+# Escalada de privilegios: enumeración con find
+# ---------------------------------------------------------------------------
+
+- macro: pe_based_bad_perm_macro
+  condition: >
+    proc.name = "find" and (
+      proc.args contains "-perm 777" or proc.args contains "-perm -777" or proc.args contains "-perm 0777" or proc.args contains "-perm -0777"
+      or proc.args contains "-perm 766" or proc.args contains "-perm -766" or proc.args contains "-perm 0766" or proc.args contains "-perm -0766"
+      or proc.args contains "-perm 222" or proc.args contains "-perm -222" or proc.args contains "-perm 0222" or proc.args contains "-perm -0222"
+      or proc.args contains "-perm 220" or proc.args contains "-perm -220" or proc.args contains "-perm 0220" or proc.args contains "-perm -0220"
+      or proc.args contains "-perm u=rwx,g=rwx,o=rwx" or proc.args contains "-perm a=rwx" or proc.args contains "-perm u=rwx,g=rw,o=rw"
+      or proc.args contains "-perm u=w,g=w,o=w" or proc.args contains "-perm u=w,g=w"
+      or proc.args contains "-writable ! -user" or proc.args contains "-readable ! -user")
+
+- rule: Privilege Escalation behavior detected based bad permissions [custom]
+  desc: Detects the search for world-writable files or directories, a common step to escalate privileges.
+  condition: spawned_process and container and pe_based_bad_perm_macro
+  enabled: true
+  output: >
+    Privilege Escalation behavior detected based bad permissions [custom] (user=%user.name user_loginuid=%user.loginuid
+    command=%proc.cmdline container_id=%container.id container_name=%container.name
+    image=%container.image.repository:%container.image.tag)
+  priority: NOTICE
+  tags: [process, container, mitre_privilege_escalation, mitre_discovery, custom_rule]
+
+# Busca archivos con SUID o SGID, o usa find para abrir una shell (técnica de GTFOBins).
+- macro: pe_based_suid_macro
+  condition: >
+    proc.name = "find" and (
+      (proc.args contains "-type f" and (proc.args contains "-perm -u=s" or proc.args contains "-perm -g=s"
+        or proc.args contains "-perm -4000" or proc.args contains "-perm -2000"))
+      or (proc.args contains "-type d" and (proc.args contains "-perm -1000" or proc.args contains "-perm -2000"
+        or proc.args contains "-perm -4000"))
+      or (proc.args contains "-uid 0" and proc.args contains "-perm")
+      or proc.args contains "-exec /bin/sh" or proc.args contains "-exec sh")
+
+- rule: Privilege Escalation behavior detected based SUID [custom]
+  desc: Privilege escalation behavior based on searching for files or directories with special permissions.
+  condition: spawned_process and container and pe_based_suid_macro
+  enabled: true
+  output: >
+    Privilege Escalation behavior based SUID detected [custom] (user=%user.name user_loginuid=%user.loginuid
+    command=%proc.cmdline container_id=%container.id container_name=%container.name
+    image=%container.image.repository:%container.image.tag)
+  priority: NOTICE
+  tags: [process, container, mitre_privilege_escalation, mitre_discovery, custom_rule]
+
+# ---------------------------------------------------------------------------
+# Escape de contenedor
+# ---------------------------------------------------------------------------
+
+- macro: core_pattern_write
+  condition: >
+    fd.name = /proc/sys/kernel/core_pattern or fd.name contains core_pattern
+    or proc.cmdline contains /proc/sys/kernel/core_pattern
+
+- rule: Container Escape using core_pattern escape [custom]
+  desc: >
+    Detects writes to the core dump configuration (core_pattern). An attacker who can change it makes the kernel run
+    an arbitrary program on the host when a process crashes, which leads to a container escape.
+  condition: open_write and container and core_pattern_write
+  enabled: true
+  output: >
+    Container Escape using core_pattern escape [custom] (command=%proc.cmdline file=%fd.name pid=%proc.pid user=%user.name
+    user_loginuid=%user.loginuid container_id=%container.id image=%container.image.repository)
+  priority: CRITICAL
+  tags: [container, mitre_privilege_escalation, mitre_execution, T1611, custom_rule]
+
+# ---------------------------------------------------------------------------
+# Ejecución: terminal interactiva y túneles
+# ---------------------------------------------------------------------------
+
+# python3 -c 'import pty; pty.spawn("/bin/sh")'
+# python3 -c "import pexpect; child = pexpect.spawn('/bin/bash'); child.interact()"
+- macro: python_interactive_process
+  condition: >
+    proc.name in (python, python2, python3) and proc.cmdline contains "-c"
+    and ((proc.cmdline contains "import pty" and proc.cmdline contains "spawn")
+      or (proc.cmdline contains "import pexpect" and proc.cmdline contains "pexpect.spawn"))
+
+- rule: Interactive Terminal spawned via python [custom]
+  desc: >
+    Detects an interactive terminal (tty) spawned through Python with pty or pexpect, a common way to upgrade a reverse shell.
+  condition: spawned_process and container and python_interactive_process
+  enabled: true
+  output: >
+    An interactive terminal was spawned via Python in a container [custom] (user=%user.name user_loginuid=%user.loginuid
+    command=%proc.cmdline container_id=%container.id container_name=%container.name
+    image=%container.image.repository:%container.image.tag)
+  priority: NOTICE
+  tags: [container, shell, mitre_execution, T1059.006, custom_rule]
+
+- macro: ssh_tunneling
+  condition: >
+    proc.name in (ssh, sshd) and (proc.args contains "-L" or proc.args contains "-R" or proc.args contains "-N"
+    or proc.args contains "-D" or proc.args contains "-f")
+
+- macro: others_tunnels_tools
+  condition: proc.name in (sshuttle, chisel, iodine)
+
+- rule: SSH tunneling/SSH port forwarding detected inside a container [custom]
+  desc: >
+    Detects SSH tunneling and port forwarding inside a container, which attackers use to bypass network controls,
+    create hidden communication channels and reach internal resources.
+  condition: spawned_process and container and (ssh_tunneling or others_tunnels_tools)
+  enabled: true
+  output: >
+    SSH tunneling/port forwarding detected [custom] (user=%user.name user_loginuid=%user.loginuid program=%proc.name
+    command=%proc.cmdline pid=%proc.pid parent=%proc.pname gparent=%proc.aname[2] ggparent=%proc.aname[3]
+    container_id=%container.id image=%container.image.repository)
+  priority: WARNING
+  tags: [container, network, mitre_command_and_control, T1572, custom_rule]
+
+# ---------------------------------------------------------------------------
+# Persistencia: usuario con UID 0
+# ---------------------------------------------------------------------------
+
+# useradd -o -u 0 <usuario>: crea un usuario distinto de root, pero con sus mismos privilegios.
+- macro: root_like_user_creation
+  condition: >
+    proc.name in (useradd, adduser) and proc.args contains "-o"
+    and (proc.args contains "-u 0" or proc.args contains "-u0" or proc.args contains "--uid 0")
+
+- rule: Creating a root like user [custom]
+  desc: Detects useradd or adduser with -o and UID 0, which creates a user with the same privileges as root.
+  condition: spawned_process and root_like_user_creation
+  enabled: true
+  output: >
+    Created user with the same root userID [custom] (user=%user.name userID=%user.uid parent=%proc.pname
+    command=%proc.cmdline container_id=%container.id image=%container.image.repository)
+  priority: WARNING
+  tags: [users, host, container, mitre_persistence, T1136, custom_rule]

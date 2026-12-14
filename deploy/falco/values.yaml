@@ -1,0 +1,34 @@
+# Falco (runtime security) para el clúster de GKE, con el chart oficial falcosecurity/falco 9.2.2 (Falco 0.45.2).
+#
+#   helm upgrade --install falco falcosecurity/falco --version 9.2.2 \
+#     -n falco --create-namespace \
+#     -f deploy/falco/values.yaml \
+#     --set-file 'customRules.falco_rules\.local\.yaml=deploy/falco/falco_rules.local.yaml'
+#
+# Va en su propio namespace: Falco necesita acceso privilegiado al nodo para leer las llamadas al
+# sistema, algo que el Pod Security Standard "restricted" del namespace vuln-tracker no permite.
+
+driver:
+  # eBPF moderno: viene dentro del binario de Falco, sin módulo de kernel ni initContainer.
+  # Es el driver que soporta GKE (Container-Optimized OS no permite cargar módulos de kernel).
+  kind: modern_ebpf
+
+tty: true
+
+falco:
+  # Alertas en JSON por stdout: GKE las envía a Cloud Logging sin agentes adicionales.
+  json_output: true
+  json_include_output_property: true
+  priority: notice
+
+# Reglas oficiales: falcoctl (activo por defecto en el chart) instala y actualiza falco-rules.
+# Para sumar incubating o sandbox, se agregan sus referencias en falcoctl.config.artifact.
+#
+# Reglas propias: customRules crea un ConfigMap montado en /etc/falco/rules.d, que Falco carga
+# después de las oficiales. Ahí van las reglas nuevas, las excepciones y los overrides que reducen
+# falsos positivos. El contenido se pasa desde deploy/falco/falco_rules.local.yaml con --set-file.
+customRules: {}
+
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { memory: 512Mi }
