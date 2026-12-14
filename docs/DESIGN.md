@@ -32,7 +32,8 @@ Ningún endpoint del enunciado responde cuál es el estado de las vulnerabilidad
 |---|---|
 | `POST /api/v1/findings/import` | Recibir el reporte JSON de Grype del pipeline, validar cada CVE en NIST y guardarlo como `OPEN` con la imagen de origen |
 | `GET /api/v1/vulnerabilities/dashboard` | Conteos por severidad: NIST total, abiertas y corregidas en la organización, y pendientes de NIST |
-| `GET /api/v1/vulnerabilities/remediated` | Lista paginada de lo registrado, con filtro por estado |
+
+El listado de lo registrado ya existe: `GET /api/v1/vulnerabilities/remediated` lista las remediaciones del equipo del token, paginadas (FR-006, ADR-031).
 
 Con esas rutas, el endpoint 2 pasaría un hallazgo `OPEN` del equipo a `REMEDIATED`; hoy siempre lo crea como `REMEDIATED`.
 
