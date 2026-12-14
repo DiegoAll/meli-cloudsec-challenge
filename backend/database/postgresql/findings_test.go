@@ -148,6 +148,65 @@ func TestFindingsPostgresRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("ListRemediatedByTeam - página con resultados", func(t *testing.T) {
+		bogota := time.FixedZone("Bogotá", -5*60*60)
+		local := time.Date(2026, 12, 13, 21, 0, 0, 0, bogota)
+		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM findings WHERE team = \\$1 AND status = 'REMEDIATED'").
+			WithArgs("cloudsec").
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
+		mock.ExpectQuery("SELECT (.+) FROM findings WHERE team = \\$1 AND status = 'REMEDIATED'\\s+ORDER BY remediated_at DESC, id LIMIT \\$2 OFFSET \\$3").
+			WithArgs("cloudsec", 2, 0).
+			WillReturnRows(sqlmock.NewRows(findingColumns).
+				AddRow("id-1", "CVE-2024-3094", "cloudsec", "CRITICAL", "REMEDIATED", nil, strPtr("xz"), nil, strPtr("google-oauth2|1"), local, local, local).
+				AddRow("id-2", "CVE-2021-44228", "cloudsec", "CRITICAL", "REMEDIATED", nil, nil, nil, strPtr("google-oauth2|1"), local, local, local))
+
+		findings, total, err := repo.ListRemediatedByTeam(ctx, "cloudsec", 2, 0)
+		if err != nil {
+			t.Fatalf("error inesperado: %v", err)
+		}
+		if total != 3 || len(findings) != 2 {
+			t.Fatalf("total %d y %d registros; se esperaban 3 y 2", total, len(findings))
+		}
+		if findings[0].ID != "id-1" || findings[1].ID != "id-2" {
+			t.Errorf("el orden de la base no se respetó: %s, %s", findings[0].ID, findings[1].ID)
+		}
+		if findings[0].RemediatedAt.Location() != time.UTC {
+			t.Errorf("las fechas debían quedar en UTC: %v", findings[0].RemediatedAt)
+		}
+	})
+
+	t.Run("ListRemediatedByTeam - equipo sin remediaciones", func(t *testing.T) {
+		// Con total 0 no se ejecuta la segunda consulta
+		mock.ExpectQuery("SELECT COUNT").
+			WithArgs("irt").
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+
+		findings, total, err := repo.ListRemediatedByTeam(ctx, "irt", 50, 0)
+		if err != nil {
+			t.Fatalf("error inesperado: %v", err)
+		}
+		if total != 0 || findings == nil || len(findings) != 0 {
+			t.Errorf("se esperaba una lista vacía (no nil) y total 0: %v, %d", findings, total)
+		}
+	})
+
+	t.Run("ListRemediatedByTeam - error al contar", func(t *testing.T) {
+		mock.ExpectQuery("SELECT COUNT").WithArgs("cloudsec").WillReturnError(errors.New("conexión perdida"))
+
+		if _, _, err := repo.ListRemediatedByTeam(ctx, "cloudsec", 50, 0); err == nil {
+			t.Error("se esperaba un error y no hubo")
+		}
+	})
+
+	t.Run("ListRemediatedByTeam - error al listar", func(t *testing.T) {
+		mock.ExpectQuery("SELECT COUNT").WithArgs("cloudsec").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+		mock.ExpectQuery("ORDER BY remediated_at DESC").WithArgs("cloudsec", 50, 0).WillReturnError(errors.New("conexión perdida"))
+
+		if _, _, err := repo.ListRemediatedByTeam(ctx, "cloudsec", 50, 0); err == nil {
+			t.Error("se esperaba un error y no hubo")
+		}
+	})
+
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("quedaron consultas esperadas sin ejecutar: %v", err)
 	}

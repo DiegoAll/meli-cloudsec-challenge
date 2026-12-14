@@ -17,13 +17,21 @@ import (
 
 const maxNotesLength = 1000
 
+// Paginación del listado de remediaciones (FR-006)
+const (
+	DefaultListLimit = 50
+	MaxListLimit     = 100
+)
+
 var (
-	ErrTeamNotAllowed = errors.New("el equipo no está permitido")
-	ErrNotesTooLong   = errors.New("las notas superan los 1000 caracteres")
+	ErrTeamNotAllowed    = errors.New("el equipo no está permitido")
+	ErrNotesTooLong      = errors.New("las notas superan los 1000 caracteres")
+	ErrInvalidPagination = errors.New("limit debe estar entre 1 y 100 y offset no puede ser negativo")
 )
 
 type RemediationService interface {
 	RegisterRemediation(ctx context.Context, team, remediatedBy string, payload models.RemediationPayload) (*models.Finding, bool, error)
+	ListRemediations(ctx context.Context, team string, limit, offset int) (*models.RemediationList, error)
 }
 
 type DefaultRemediationService struct {
@@ -111,4 +119,27 @@ func (s *DefaultRemediationService) remediateExisting(ctx context.Context, findi
 
 	s.logger.Info("Hallazgo abierto marcado como remediado", "equipo", finding.Team, "cve", finding.CVEID, "remediado_por", remediatedBy)
 	return finding, false, nil
+}
+
+// ListRemediations lista las vulnerabilidades remediadas por un equipo (FR-006), de la más reciente a
+// la más antigua. El equipo viene del access token: cada equipo solo ve sus propias remediaciones.
+func (s *DefaultRemediationService) ListRemediations(ctx context.Context, team string, limit, offset int) (*models.RemediationList, error) {
+	if !slices.Contains(s.allowedTeams, team) {
+		return nil, fmt.Errorf("%w: %q", ErrTeamNotAllowed, team)
+	}
+	if limit < 1 || limit > MaxListLimit || offset < 0 {
+		return nil, ErrInvalidPagination
+	}
+
+	findings, total, err := s.repo.ListRemediatedByTeam(ctx, team, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+
+	return &models.RemediationList{
+		Items:  findings,
+		Total:  total,
+		Limit:  limit,
+		Offset: offset,
+	}, nil
 }

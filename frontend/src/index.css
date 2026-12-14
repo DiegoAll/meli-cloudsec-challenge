@@ -1,0 +1,80 @@
+body {
+  margin: 0;
+  background: #ededed;
+}
+
+.page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.navbar {
+  background: #ffe600;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.1);
+}
+
+.navbar-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 32px;
+  min-height: 60px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 32px;
+}
+
+.navbar-links {
+  display: flex;
+  gap: 24px;
+  flex-grow: 1;
+}
+
+.navbar-links a {
+  color: rgba(0, 0, 0, 0.65);
+  font-size: 15px;
+  padding: 18px 0;
+  text-decoration: none;
+}
+
+.navbar-links a.active {
+  color: #333333;
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 #333333;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  color: #1c1c1c;
+  text-decoration: none;
+}
+
+.severity-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.risk-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 90px 90px;
+  gap: 12px;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .page {
+    padding: 16px;
+  }
+  .risk-row {
+    grid-template-columns: 90px minmax(0, 1fr) 70px 60px;
+  }
+}

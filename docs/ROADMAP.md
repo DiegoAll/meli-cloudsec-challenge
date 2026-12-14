@@ -1,7 +1,7 @@
 # Cronograma y evolución
 
 - **Inicio:** miércoles 9 de diciembre de 2026
-- **Entrega:** lunes 14 de diciembre de 2026, versión `v0.1.1`. La `v1.0.0` se libera después de la revisión
+- **Entrega:** lunes 14 de diciembre de 2026, versión `v0.2.0`. La `v1.0.0` se libera después de la revisión
 - Los IDs entre paréntesis remiten a [FEATURES.md](FEATURES.md) y [DECISIONS.md](DECISIONS.md).
 
 ## Diagrama de Gantt
@@ -37,7 +37,8 @@ gantt
     Log de auditoría por petición (EX-003)          :done, s7, 2026-12-14, 1d
     Cuarto nodo y Kyverno: firma exigida (EX-009)   :done, s8, 2026-12-14, 1d
     Diagramas, README y documentación               :done, s5, 2026-12-13, 2d
-    Versión v0.1.1 (entrega)                        :milestone, s6, 2026-12-14, 0d
+    Listado de remediaciones y tablero (FR-006)     :done, s9, 2026-12-14, 1d
+    Versión v0.2.0 (entrega)                        :milestone, s6, 2026-12-14, 0d
 ```
 
 ## Evolución
@@ -49,7 +50,7 @@ Lo que queda fuera de esta versión, ordenado por prioridad. Todo está document
 | 1 | Exportar el log de auditoría a BigQuery o a un bucket con retención, y alertas ante ráfagas de 401 o 403 | Hoy la auditoría vive en Cloud Logging con su retención por defecto | ADR-028 |
 | 2 | Políticas de admisión adicionales: registries permitidos, prohibir `latest` y exigir digest en todos los namespaces | Hoy Kyverno solo verifica la firma de la API | ADR-027 |
 | 3 | Tablero de postura generado automáticamente desde los resultados del pipeline | Hoy las cifras del README se actualizan a mano | EX-013 |
-| 4 | Rutas de hallazgos: importar el reporte de Grype, listar remediaciones y tablero de la organización | Convierte el servicio en un gestor de vulnerabilidades | FR-006 a FR-008 |
+| 4 | Rutas de hallazgos: importar el reporte de Grype y tablero de la organización; desplegar el tablero web en GKE | Convierte el servicio en un gestor de vulnerabilidades | FR-007, FR-008 y ADR-030 |
 | 5 | Rate limiting por cliente y headers de seguridad en `/api/v1` | OWASP API4 y API8 | [SECURITY.md](SECURITY.md#6-seguridad-de-la-api) |
 | 6 | Checkov bloqueante y Actions fijadas por SHA | Endurece el pipeline | [SECURITY.md](SECURITY.md#4-seguridad-del-cicd) |
 | 7 | Aprobación manual antes de producción (*required reviewers*) | Una persona aprueba cada despliegue | [SECURITY.md](SECURITY.md#4-seguridad-del-cicd) |

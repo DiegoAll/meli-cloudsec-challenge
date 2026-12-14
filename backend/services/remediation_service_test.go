@@ -24,6 +24,14 @@ type fakeFindingsRepository struct {
 	counts     map[string]int
 	countErr   error
 	countTeam  string // Equipo con el que se pidió el último conteo
+	list       []*models.Finding
+	listTotal  int
+	listErr    error
+	listCalled bool
+	// Equipo y paginación con los que se pidió el último listado
+	listTeam   string
+	listLimit  int
+	listOffset int
 }
 
 func newFakeFindingsRepository() *fakeFindingsRepository {
@@ -58,6 +66,12 @@ func (f *fakeFindingsRepository) MarkFindingAsRemediated(ctx context.Context, fi
 func (f *fakeFindingsRepository) CountRemediatedBySeverity(ctx context.Context, team string) (map[string]int, error) {
 	f.countTeam = team
 	return f.counts, f.countErr
+}
+
+func (f *fakeFindingsRepository) ListRemediatedByTeam(ctx context.Context, team string, limit, offset int) ([]*models.Finding, int, error) {
+	f.listCalled = true
+	f.listTeam, f.listLimit, f.listOffset = team, limit, offset
+	return f.list, f.listTotal, f.listErr
 }
 
 // fakeCVEClient simula la consulta de un CVE en NVD y cuenta cuántas veces se llamó.
@@ -193,4 +207,56 @@ func TestRegisterRemediationInsercionConcurrente(t *testing.T) {
 			t.Error("el error del insert debía llegar al llamador")
 		}
 	})
+}
+
+func TestListRemediations(t *testing.T) {
+	repo := newFakeFindingsRepository()
+	repo.list = []*models.Finding{{ID: "id-1", CVEID: "CVE-2021-44228", Team: "cloudsec", Status: models.FindingStatusRemediated}}
+	repo.listTotal = 7
+	service := newTestRemediationService(repo, &fakeCVEClient{})
+
+	list, err := service.ListRemediations(context.Background(), "cloudsec", 1, 6)
+	if err != nil {
+		t.Fatalf("error inesperado: %v", err)
+	}
+	if list.Total != 7 || list.Limit != 1 || list.Offset != 6 || len(list.Items) != 1 {
+		t.Errorf("listado inesperado: %+v", list)
+	}
+	if repo.listTeam != "cloudsec" || repo.listLimit != 1 || repo.listOffset != 6 {
+		t.Errorf("el repositorio recibió equipo %q, limit %d y offset %d", repo.listTeam, repo.listLimit, repo.listOffset)
+	}
+}
+
+func TestListRemediationsErrores(t *testing.T) {
+	tests := []struct {
+		name     string
+		team     string
+		limit    int
+		offset   int
+		repoErr  error
+		wantErr  error
+		wantRepo bool // Si el repositorio debía consultarse
+	}{
+		{name: "equipo no permitido", team: "pepito", limit: 50, wantErr: ErrTeamNotAllowed},
+		{name: "limit en cero", team: "cloudsec", limit: 0, wantErr: ErrInvalidPagination},
+		{name: "limit mayor al máximo", team: "cloudsec", limit: MaxListLimit + 1, wantErr: ErrInvalidPagination},
+		{name: "offset negativo", team: "cloudsec", limit: 50, offset: -1, wantErr: ErrInvalidPagination},
+		{name: "falla de la base", team: "cloudsec", limit: 50, repoErr: sql.ErrConnDone, wantErr: sql.ErrConnDone, wantRepo: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeFindingsRepository()
+			repo.listErr = tt.repoErr
+			service := newTestRemediationService(repo, &fakeCVEClient{})
+
+			_, err := service.ListRemediations(context.Background(), tt.team, tt.limit, tt.offset)
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("error = %v; se esperaba %v", err, tt.wantErr)
+			}
+			if repo.listCalled != tt.wantRepo {
+				t.Errorf("repositorio consultado = %v; se esperaba %v", repo.listCalled, tt.wantRepo)
+			}
+		})
+	}
 }

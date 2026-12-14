@@ -13,7 +13,7 @@ Cada requerimiento tiene un ID estable. La columna **Versión** lo relaciona con
 | FR-003 | Retornar el resumen por severidad excluyendo las vulnerabilidades corregidas; `?team=` resta solo las de un equipo | `GET /api/v1/vulnerabilities/pending` | Reto, punto 3 | ✅ | 0.0.1 |
 | FR-004 | Probes de liveness y readiness | `GET /health/live`, `GET /health/ready` | Operación | ✅ | 0.0.1 |
 | FR-005 | Documentación interactiva con inicio de sesión (Swagger UI) | `GET /docs` | Extra | ✅ | 0.0.1 |
-| FR-006 | Listar las remediaciones registradas, paginadas y filtradas por estado | `GET /api/v1/vulnerabilities/remediated` | Extra | 📋 | — |
+| FR-006 | Listar las remediaciones del equipo del token, de la más reciente a la más antigua, paginadas con `limit` y `offset` (ADR-031) | `GET /api/v1/vulnerabilities/remediated` | Extra | ✅ | 0.2.0 |
 | FR-007 | Importar el reporte de Grype del pipeline como hallazgos abiertos | `POST /api/v1/findings/import` | Extra | 📋 | — |
 | FR-008 | Tablero de la organización: abiertas, corregidas y pendientes por severidad | `GET /api/v1/vulnerabilities/dashboard` | Extra | 📋 | — |
 
@@ -29,7 +29,7 @@ Cada requerimiento tiene un ID estable. La columna **Versión** lo relaciona con
 | NFR-006 | Artefactos firmados, control de acceso al registry y escaneo continuo | Reto, consideración 7 | ✅ | 0.0.1 |
 | NFR-007 | NetworkPolicies, Pod Security Standards (restricted) y RBAC | Reto, entregables | ✅ | 0.0.1 |
 | NFR-008 | Pipeline de CI/CD con controles de seguridad (SAST, SCA, secretos, IaC, escaneo de imagen, firma) | Decisión del proyecto | ✅ | 0.0.1 |
-| NFR-009 | Uso explícito y documentado de asistentes de IA | Reto, consideración 3 | ✅ | 0.1.1 |
+| NFR-009 | Uso explícito y documentado de asistentes de IA | Reto, consideración 3 | ✅ | 0.2.0 |
 | NFR-010 | Respetar los límites de peticiones de la API de NVD (con y sin API key) | Términos de la API de NVD | ✅ | 0.0.1 |
 | NFR-011 | Pruebas unitarias de las capas controller, service y repository (cobertura del 77,8 %) | Decisión del proyecto | ✅ | 0.0.1 |
 | NFR-012 | Pruebas de integración con PostgreSQL y Valkey reales | Decisión del proyecto | 🟡 Manual con Docker Compose | 0.0.1 |
@@ -38,13 +38,14 @@ Cada requerimiento tiene un ID estable. La columna **Versión** lo relaciona con
 | NFR-015 | Reintentos con espera exponencial ante respuestas 429 y 503 de NVD, respetando el header `Retry-After` | Decisión del proyecto | ✅ | 0.0.1 |
 | NFR-016 | Funcionamiento con Valkey caído: la caché, el lock y el limitador fallan de forma abierta | Decisión del proyecto | ✅ | 0.0.1 |
 | NFR-017 | Despliegue sin cortes: RollingUpdate, PodDisruptionBudget, apagado ordenado y rollback automático | Decisión del proyecto | ✅ | 0.0.1 |
+| NFR-018 | Controles del frontend en el pipeline: `npm ci` sin scripts de instalación, `npm audit` (altas y críticas) y build con TypeScript estricto; CodeQL también analiza TypeScript | Decisión del proyecto | ✅ | 0.2.0 |
 
 ## Opcionales (puntos extra)
 
 | ID | Requerimiento | Estado | Versión |
 |---|---|---|---|
 | EX-001 | Autenticación y autorización de la API (OAuth 2.0 con Auth0, permisos y equipo en el token) | ✅ | 0.0.1 |
-| EX-002 | Métodos y rutas adicionales de la API: `/docs`, probes de salud y filtro `?team=` en el endpoint 3. FR-006 a FR-008 quedan como evolución | 🟡 | 0.0.1 |
+| EX-002 | Métodos y rutas adicionales de la API: `/docs`, probes de salud, filtro `?team=` en el endpoint 3 y listado de remediaciones (FR-006). FR-007 y FR-008 quedan como evolución | 🟡 | 0.2.0 |
 | EX-003 | Logs y trazas de auditoría: log de auditoría por petición (incluidos los rechazos) y autor, equipo y fecha de cada remediación | ✅ | 0.1.0 |
 | EX-004 | Despliegue en un proveedor cloud (GKE en Google Cloud con Terraform) | ✅ | 0.0.1 |
 | EX-005 | Seguridad en runtime con Falco en el clúster | ✅ | 0.1.0 |
@@ -56,6 +57,7 @@ Cada requerimiento tiene un ID estable. La columna **Versión** lo relaciona con
 | EX-011 | Revisión criptográfica alineada a FIPS 140-3 y guías del NIST | 📋 | — |
 | EX-012 | RBAC de Kubernetes de mínimo privilegio para el pipeline (ADR-022) | ✅ | 0.1.0 |
 | EX-013 | Tablero de postura de seguridad generado automáticamente desde los resultados del pipeline | 📋 | — |
+| EX-014 | Tablero web complementario (React) que consume la API: resumen por severidad, riesgo pendiente del equipo, registro de corregidas y listado. No cambia la API del reto; da contexto de gestión de vulnerabilidades (ADR-030) | ✅ | 0.2.0 |
 
 ## Supuestos
 

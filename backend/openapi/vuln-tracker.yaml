@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: vuln-tracker
-  version: 0.1.1
+  version: 0.2.0
   summary: Vulnerabilidades de NIST NVD por severidad y registro de las remediadas por equipo.
   description: |
     Fuente de datos: NIST National Vulnerability Database (NVD), CVE API 2.0. La severidad se toma de
@@ -60,6 +60,72 @@ paths:
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
   /api/v1/vulnerabilities/remediated:
+    get:
+      tags: [vulnerabilities]
+      operationId: listRemediations
+      summary: Listar las vulnerabilidades remediadas por el equipo del token
+      description: |
+        Remediaciones del equipo del token, de la más reciente a la más antigua. Cada equipo ve solo
+        las suyas: las notas y quién registró cada una no se exponen a otros equipos. `total` es la
+        cantidad de remediaciones del equipo, para paginar con `limit` y `offset`.
+        Requiere el permiso `read:vulnerabilities` y un equipo asignado en el token.
+      security:
+        - auth0: [read:vulnerabilities]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Cantidad máxima de registros
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: offset
+          in: query
+          required: false
+          description: Registros que se saltan desde el más reciente
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: Remediaciones del equipo
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/JSONResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/RemediationList' }
+              example:
+                error: false
+                message: Vulnerabilidades remediadas por el equipo
+                data:
+                  items:
+                    - id: 3f1c9a52-6a1e-4c8e-9b0e-2b7d4f0a9c11
+                      cve_id: CVE-2021-44228
+                      team: evaluacion
+                      severity: CRITICAL
+                      status: REMEDIATED
+                      notes: Log4j actualizado a 2.17.1 en todos los servicios
+                      created_by: google-oauth2|108813615043553100335
+                      remediated_by: google-oauth2|108813615043553100335
+                      remediated_at: '2026-12-12T22:10:00Z'
+                      created_at: '2026-12-12T22:10:00Z'
+                      updated_at: '2026-12-12T22:10:00Z'
+                  total: 1
+                  limit: 50
+                  offset: 0
+        '400':
+          description: limit u offset no son números enteros o están fuera de rango
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JSONResponse' }
+              example: { error: true, message: limit debe estar entre 1 y 100 y offset no puede ser negativo }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Falta el permiso, el token no tiene equipo asignado o su equipo no está permitido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JSONResponse' }
+              example: { error: true, message: el token no tiene un equipo asignado }
+
     post:
       tags: [vulnerabilities]
       operationId: registerRemediation
@@ -226,7 +292,7 @@ components:
           authorizationUrl: https://vuln-tracker.us.auth0.com/authorize
           tokenUrl: https://vuln-tracker.us.auth0.com/oauth/token
           scopes:
-            read:vulnerabilities: Consultar los resúmenes (endpoints 1 y 3)
+            read:vulnerabilities: Consultar los resúmenes (endpoints 1 y 3) y las remediaciones del equipo
             write:remediations: Registrar vulnerabilidades remediadas (endpoint 2)
 
   responses:
@@ -340,6 +406,17 @@ components:
         remediated_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+
+    RemediationList:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Finding' }
+        total: { type: integer, minimum: 0, description: Remediaciones del equipo en total }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0 }
 
     FindingResponse:
       allOf:

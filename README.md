@@ -122,6 +122,7 @@ Para este reto intenté emular el ecosistema de Mercado Libre: un pipeline CI/CD
 - RBAC de Kubernetes de mínimo privilegio para el pipeline
 - Control de admisión con Kyverno: solo corren imágenes firmadas por el pipeline
 - Falco Runtime Security con reglas personalizadas [custom] de detección
+- Tablero web complementario en React que consume la API, para dar contexto de gestión de vulnerabilidades ([ADR-030](docs/DECISIONS.md#adr-030--tablero-web-complementario-en-frontend))
 
 </details>
 
