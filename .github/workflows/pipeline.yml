@@ -50,7 +50,8 @@ env:
   GCP_REGION: us-east1
   GKE_CLUSTER: vuln-tracker
   GKE_ZONE: us-east1-b
-  IMAGE_NAME: api
+  # Imágenes que publica el pipeline: la API (backend/) y el tablero (frontend/)
+  COMPONENTS: api web
   # Versiones fijadas de las herramientas (se actualizan de forma explícita, nunca "latest").
   GOSEC_VERSION: v2.30.0
   GOVULNCHECK_VERSION: v1.9.0
@@ -268,6 +269,9 @@ jobs:
       - name: hadolint (Dockerfile)
         if: hashFiles('backend/Dockerfile') != ''
         run: docker run --rm -i "$HADOLINT_IMAGE" hadolint --failure-threshold warning - < backend/Dockerfile
+      - name: hadolint (Dockerfile del frontend)
+        if: hashFiles('frontend/Dockerfile') != ''
+        run: docker run --rm -i "$HADOLINT_IMAGE" hadolint --failure-threshold warning - < frontend/Dockerfile
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -298,30 +302,41 @@ jobs:
     if: ${{ !cancelled() && !failure() && needs.detect.outputs.dockerfile == 'true' }}
     steps:
       - uses: actions/checkout@v6
+      # Una imagen por componente: api desde backend/ y web (el tablero) desde frontend/
       - name: Build
         run: |
-          docker build --pull \
-            --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
-            --label "org.opencontainers.image.revision=${{ github.sha }}" \
-            -t "vuln-tracker-${IMAGE_NAME}:${{ github.sha }}" backend
-          docker save "vuln-tracker-${IMAGE_NAME}:${{ github.sha }}" -o image.tar
+          for component in $COMPONENTS; do
+            context=backend
+            if [ "$component" = "web" ]; then context=frontend; fi
+            docker build --pull \
+              --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
+              --label "org.opencontainers.image.revision=${{ github.sha }}" \
+              -t "vuln-tracker-${component}:${{ github.sha }}" "$context"
+            docker save "vuln-tracker-${component}:${{ github.sha }}" -o "image-${component}.tar"
+          done
       # Enfoque centrado en el SBOM: Syft lo genera una vez, Grype escanea ese mismo SBOM y ese mismo
       # SBOM es el que se firma y se adjunta a la imagen. Lo escaneado es exactamente lo publicado.
       - name: SBOM (Syft, SPDX)
-        run: docker run --rm -v "$PWD:/work" "$SYFT_IMAGE" docker-archive:/work/image.tar -o spdx-json=/work/sbom.spdx.json
+        run: |
+          for component in $COMPONENTS; do
+            docker run --rm -v "$PWD:/work" "$SYFT_IMAGE" "docker-archive:/work/image-${component}.tar" -o "spdx-json=/work/sbom-${component}.spdx.json"
+          done
       # Falla con vulnerabilidades de severidad alta o crítica que ya tengan corrección disponible.
       - name: Vulnerabilidades del SBOM (Grype)
-        run: docker run --rm -v "$PWD:/work" "$GRYPE_IMAGE" sbom:/work/sbom.spdx.json --only-fixed --fail-on high
+        run: |
+          for component in $COMPONENTS; do
+            docker run --rm -v "$PWD:/work" "$GRYPE_IMAGE" "sbom:/work/sbom-${component}.spdx.json" --only-fixed --fail-on high
+          done
       - uses: actions/upload-artifact@v5
         with:
           name: sbom
-          path: sbom.spdx.json
+          path: sbom-*.spdx.json
       # Se construye una sola vez: la misma imagen escaneada es la que se publica.
       - uses: actions/upload-artifact@v5
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: image
-          path: image.tar
+          path: image-*.tar
           retention-days: 1
 
   # ---------------------------------------------------------------------------
@@ -337,8 +352,8 @@ jobs:
       contents: read
       id-token: write # OIDC: Workload Identity Federation y firma keyless de Cosign
     outputs:
-      digest: ${{ steps.push.outputs.digest }}
-      image: ${{ steps.push.outputs.image }}
+      api: ${{ steps.push.outputs.api }}
+      web: ${{ steps.push.outputs.web }}
     steps:
       - uses: actions/checkout@v6
       # Sin llaves de servicio: GitHub emite un token OIDC y Google lo cambia por credenciales de corta vida.
@@ -355,23 +370,28 @@ jobs:
           name: sbom
       - name: Push a Artifact Registry
         id: push
+        # Cada salida es la referencia por digest de una imagen (registry/vuln-tracker/<componente>@sha256:...)
         run: |
-          IMAGE="${GCP_REGION}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${GKE_CLUSTER}/${IMAGE_NAME}"
+          REGISTRY="${GCP_REGION}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${GKE_CLUSTER}"
           TAG="${GITHUB_REF_NAME}"
           gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
-          docker load -i image.tar
-          docker tag "vuln-tracker-${IMAGE_NAME}:${{ github.sha }}" "${IMAGE}:${TAG}"
-          docker push "${IMAGE}:${TAG}"
-          DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:${TAG}" | cut -d@ -f2)"
-          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
-          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          for component in $COMPONENTS; do
+            IMAGE="${REGISTRY}/${component}"
+            docker load -i "image-${component}.tar"
+            docker tag "vuln-tracker-${component}:${{ github.sha }}" "${IMAGE}:${TAG}"
+            docker push "${IMAGE}:${TAG}"
+            DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:${TAG}" | cut -d@ -f2)"
+            echo "${component}=${IMAGE}@${DIGEST}" >> "$GITHUB_OUTPUT"
+          done
       - uses: sigstore/cosign-installer@v3
       # Firma keyless con la identidad OIDC del workflow (Sigstore), sin llaves que custodiar.
       - name: Firma y atestación del SBOM
         run: |
-          REF="${{ steps.push.outputs.image }}@${{ steps.push.outputs.digest }}"
-          cosign sign --yes "$REF"
-          cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$REF"
+          for component in $COMPONENTS; do
+            if [ "$component" = "web" ]; then REF="${{ steps.push.outputs.web }}"; else REF="${{ steps.push.outputs.api }}"; fi
+            cosign sign --yes "$REF"
+            cosign attest --yes --type spdxjson --predicate "sbom-${component}.spdx.json" "$REF"
+          done
 
   # ---------------------------------------------------------------------------
   # Despliegue a GKE (solo en tags de versión, por digest)
@@ -403,29 +423,35 @@ jobs:
       - name: Autenticar Docker en Artifact Registry
         run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
       - uses: sigstore/cosign-installer@v3
-      # Solo se despliega una imagen firmada por este mismo workflow desde un tag de versión.
+      # Solo se despliegan imágenes firmadas por este mismo workflow desde un tag de versión.
       - name: Verificar la firma antes de desplegar
         run: |
-          cosign verify \
-            --certificate-identity-regexp "^${{ github.server_url }}/${{ github.repository }}/.github/workflows/pipeline.yml@refs/tags/v" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            "${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}" > /dev/null
+          for REF in "${{ needs.publish.outputs.api }}" "${{ needs.publish.outputs.web }}"; do
+            cosign verify \
+              --certificate-identity-regexp "^${{ github.server_url }}/${{ github.repository }}/.github/workflows/pipeline.yml@refs/tags/v" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              "$REF" > /dev/null
+          done
       # Los Secrets (db-credentials, api-secrets) se crean fuera del pipeline: nunca viven en el repositorio.
       - name: Aplicar manifiestos de Kubernetes
         working-directory: deploy/k8s
         env:
-          IMAGE: ${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}
+          IMAGE: ${{ needs.publish.outputs.api }}
+          WEB_IMAGE: ${{ needs.publish.outputs.web }}
           DOMAIN: ${{ vars.INGRESS_DOMAIN }}
           INGRESS_IP_NAME: vuln-tracker-ip
           SSL_POLICY_NAME: vuln-tracker-tls
         run: |
           kubectl apply -f 10-rbac.yaml -f 20-networkpolicies.yaml -f 30-postgres.yaml -f 35-valkey.yaml
           envsubst '${IMAGE}' < 40-api.yaml | kubectl apply -f -
+          envsubst '${WEB_IMAGE}' < 45-web.yaml | kubectl apply -f -
           envsubst '${DOMAIN} ${INGRESS_IP_NAME} ${SSL_POLICY_NAME}' < 50-ingress.yaml | kubectl apply -f -
       # RollingUpdate con readiness probe y PodDisruptionBudget; si el rollout falla, se revierte.
       - name: Esperar el rollout (rollback automático si falla)
         run: |
-          if ! kubectl rollout status deployment/api -n vuln-tracker --timeout=5m; then
-            kubectl rollout undo deployment/api -n vuln-tracker
-            exit 1
-          fi
+          for deployment in api web; do
+            if ! kubectl rollout status "deployment/${deployment}" -n vuln-tracker --timeout=5m; then
+              kubectl rollout undo "deployment/${deployment}" -n vuln-tracker
+              exit 1
+            fi
+          done
