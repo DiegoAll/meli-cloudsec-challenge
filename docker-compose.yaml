@@ -34,7 +34,6 @@ services:
       retries: 15
 
   cache:
-    # Requiere: gcloud auth configure-docker us-east1-docker.pkg.dev
     # Imagen oficial pública: cualquiera puede levantar el entorno local sin acceso al registry privado. En GKE se usa la imagen endurecida (DHI) de Artifact Registry.
     image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
     user: "65532:65532"
