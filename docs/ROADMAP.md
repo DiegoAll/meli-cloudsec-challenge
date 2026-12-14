@@ -50,16 +50,17 @@ Lo que queda fuera de esta versión, ordenado por prioridad. Todo está document
 | 1 | Exportar el log de auditoría a BigQuery o a un bucket con retención, y alertas ante ráfagas de 401 o 403 | Hoy la auditoría vive en Cloud Logging con su retención por defecto | ADR-028 |
 | 2 | Políticas de admisión adicionales: registries permitidos, prohibir `latest` y exigir digest en todos los namespaces | Hoy Kyverno solo verifica la firma de la API | ADR-027 |
 | 3 | Tablero de postura generado automáticamente desde los resultados del pipeline | Hoy las cifras del README se actualizan a mano | EX-013 |
-| 4 | Rutas de hallazgos: importar el reporte de Grype y tablero de la organización; desplegar el tablero web en GKE | Convierte el servicio en un gestor de vulnerabilidades | FR-007, FR-008 y ADR-030 |
+| 4 | Rutas de hallazgos: importar el reporte de Grype y tablero de la organización | Convierte el servicio en un gestor de vulnerabilidades | FR-007, FR-008 y ADR-030 |
 | 5 | Rate limiting por cliente y headers de seguridad en `/api/v1` | OWASP API4 y API8 | [SECURITY.md](SECURITY.md#6-seguridad-de-la-api) |
-| 6 | Checkov bloqueante y Actions fijadas por SHA | Endurece el pipeline | [SECURITY.md](SECURITY.md#4-seguridad-del-cicd) |
-| 7 | Aprobación manual antes de producción (*required reviewers*) | Una persona aprueba cada despliegue | [SECURITY.md](SECURITY.md#4-seguridad-del-cicd) |
-| 8 | Canary o blue/green (Argo Rollouts o Gateway API) | Despliegues con menos riesgo que RollingUpdate | EX-008 |
-| 9 | External Secrets Operator con Secret Manager | Secretos centralizados y rotables | [SECURITY.md](SECURITY.md#5-seguridad-del-runtime-en-kubernetes) |
-| 10 | OpenTelemetry, métricas en Prometheus y Hubble | Observabilidad de la API y de la red | EX-010 |
-| 11 | Cloud SQL con IP privada y TLS en lugar de PostgreSQL en el clúster | Cierra RISK-002 | ADR-010 |
-| 12 | Pruebas de carga con k6 y pruebas de integración automatizadas | Hoy la integración se prueba a mano con Docker Compose | NFR-012, NFR-013 |
-| 13 | Acceso de emergencia (*break-glass*) y revisión criptográfica alineada a FIPS 140-3 | Continuidad si el IdP cae y cumplimiento | EX-006, EX-011 |
+| 6 | Sesión persistente en el tablero: refresh token con rotación en una cookie `HttpOnly`, `Secure` y `SameSite` emitida por el backend (patrón BFF), sin tokens en el almacenamiento del navegador | Hoy el token vive en memoria: una pestaña nueva pide login porque los navegadores bloquean la cookie de Auth0 como tercero | ADR-030 |
+| 7 | Checkov bloqueante y Actions fijadas por SHA | Endurece el pipeline | [SECURITY.md](SECURITY.md#4-seguridad-del-cicd) |
+| 8 | Aprobación manual antes de producción (*required reviewers*) | Una persona aprueba cada despliegue | [SECURITY.md](SECURITY.md#4-seguridad-del-cicd) |
+| 9 | Canary o blue/green (Argo Rollouts o Gateway API) | Despliegues con menos riesgo que RollingUpdate | EX-008 |
+| 10 | External Secrets Operator con Secret Manager | Secretos centralizados y rotables | [SECURITY.md](SECURITY.md#5-seguridad-del-runtime-en-kubernetes) |
+| 11 | OpenTelemetry, métricas en Prometheus y Hubble | Observabilidad de la API y de la red | EX-010 |
+| 12 | Cloud SQL con IP privada y TLS en lugar de PostgreSQL en el clúster | Cierra RISK-002 | ADR-010 |
+| 13 | Pruebas de carga con k6 y pruebas de integración automatizadas | Hoy la integración se prueba a mano con Docker Compose | NFR-012, NFR-013 |
+| 14 | Acceso de emergencia (*break-glass*) y revisión criptográfica alineada a FIPS 140-3 | Continuidad si el IdP cae y cumplimiento | EX-006, EX-011 |
 
 ## Riesgos de la evaluación
 
