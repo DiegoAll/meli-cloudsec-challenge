@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: vuln-tracker
-  version: 1.0.0
+  version: 0.1.1
   summary: Vulnerabilidades de NIST NVD por severidad y registro de las remediadas por equipo.
   description: |
     Fuente de datos: NIST National Vulnerability Database (NVD), CVE API 2.0. La severidad se toma de

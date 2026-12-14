@@ -269,7 +269,7 @@ Las alertas se consultan en Cloud Logging con el filtro `resource.labels.namespa
 | [SECURITY.md](docs/SECURITY.md) | Controles por capa: código, imagen, registry, CI/CD, Kubernetes, API y auditoría |
 | [VULNERABILITIES.md](docs/VULNERABILITIES.md) | Registro de hallazgos de las herramientas, con su clasificación y decisión |
 | [FEATURES.md](docs/FEATURES.md) | Requerimientos funcionales y no funcionales con su estado y versión |
-| [vuln-tracker.yaml](openapi/vuln-tracker.yaml) | Contrato OpenAPI 3.1 de la API, el mismo que sirve Swagger UI |
+| [vuln-tracker.yaml](backend/openapi/vuln-tracker.yaml) | Contrato OpenAPI 3.1 de la API, el mismo que sirve Swagger UI |
 | [AI_USAGE.md](docs/AI_USAGE.md) | Uso de asistentes de IA: prompts, propuestas y qué se aceptó o rechazó |
 | [COST.md](docs/COST.md) | Costo estimado de la infraestructura en Google Cloud |
 | [ROADMAP.md](docs/ROADMAP.md) | Cronograma del reto, riesgos y evolución |

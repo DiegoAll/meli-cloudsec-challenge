@@ -22,9 +22,10 @@
 # `terraform output` en deploy/terraform/cluster. No son secretos:
 #   GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_SERVICE_ACCOUNT, INGRESS_DOMAIN
 #
-# El pipeline existe antes que el código: los jobs de Go se omiten mientras no haya go.mod y los de
-# imagen mientras no haya Dockerfile (quedan en "skipped", no en rojo). gitleaks y Checkov corren
-# desde el primer PR sobre lo que ya existe (historial, Terraform y manifiestos de Kubernetes).
+# El código Go vive en backend/. El pipeline existe antes que el código: los jobs de Go se omiten
+# mientras no haya backend/go.mod y los de imagen mientras no haya backend/Dockerfile (quedan en
+# "skipped", no en rojo). gitleaks y Checkov corren desde el primer PR sobre lo que ya existe
+# (historial, Terraform y manifiestos de Kubernetes).
 
 name: pipeline
 
@@ -72,8 +73,8 @@ jobs:
       - uses: actions/checkout@v6
       - id: files
         run: |
-          echo "go=$([ -f go.mod ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "dockerfile=$([ -f Dockerfile ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "go=$([ -f backend/go.mod ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "dockerfile=$([ -f backend/Dockerfile ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   # ---------------------------------------------------------------------------
   # Build y pruebas
@@ -84,11 +85,15 @@ jobs:
     if: needs.detect.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
       - name: Formato (gofmt)
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: Análisis estático básico (go vet)
@@ -98,7 +103,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         with:
           name: coverage
-          path: coverage.out
+          path: backend/coverage.out
 
   # ---------------------------------------------------------------------------
   # SAST
@@ -109,11 +114,15 @@ jobs:
     if: needs.detect.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
       - name: gosec
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}
@@ -122,7 +131,7 @@ jobs:
         if: always()
         with:
           name: sarif-gosec
-          path: gosec.sarif
+          path: backend/gosec.sarif
 
   sast-codeql:
     name: SAST (CodeQL)
@@ -138,10 +147,12 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
       - uses: github/codeql-action/init@v4
         with:
           languages: go
+          source-root: backend
           build-mode: autobuild
           queries: security-extended
       # En repositorios privados sin GitHub Code Security no se pueden subir los resultados a la
@@ -165,11 +176,15 @@ jobs:
     if: needs.detect.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
       # Solo falla por vulnerabilidades en código que la aplicación realmente invoca.
       - name: govulncheck
         run: |
@@ -200,8 +215,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: hadolint (Dockerfile)
-        if: hashFiles('Dockerfile') != ''
-        run: docker run --rm -i "$HADOLINT_IMAGE" hadolint --failure-threshold warning - < Dockerfile
+        if: hashFiles('backend/Dockerfile') != ''
+        run: docker run --rm -i "$HADOLINT_IMAGE" hadolint --failure-threshold warning - < backend/Dockerfile
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -237,7 +252,7 @@ jobs:
           docker build --pull \
             --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
             --label "org.opencontainers.image.revision=${{ github.sha }}" \
-            -t "vuln-tracker-${IMAGE_NAME}:${{ github.sha }}" .
+            -t "vuln-tracker-${IMAGE_NAME}:${{ github.sha }}" backend
           docker save "vuln-tracker-${IMAGE_NAME}:${{ github.sha }}" -o image.tar
       # Enfoque centrado en el SBOM: Syft lo genera una vez, Grype escanea ese mismo SBOM y ese mismo
       # SBOM es el que se firma y se adjunta a la imagen. Lo escaneado es exactamente lo publicado.

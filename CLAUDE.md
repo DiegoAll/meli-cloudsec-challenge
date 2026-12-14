@@ -8,28 +8,33 @@ VulnTracker es un microservicio en Go que resume por severidad las vulnerabilida
 
 ## Estructura
 
+El código Go vive en `backend/`; la infraestructura, la documentación y el pipeline quedan en la raíz.
+
 | Ruta | Contenido |
 |---|---|
-| `cmd/api` | `main.go` (solo conecta e instancia las piezas), `routes.go` y `controllers/` |
-| `cmd/migrate` | Migraciones con goose; en Kubernetes corren como initContainer |
-| `services/` | Lógica de negocio; cada service expone una interfaz y su implementación |
-| `internal/repository` | Interfaz del repositorio |
-| `database/postgresql` | Implementación del repositorio y apertura de la conexión sobre `*sql.DB` con el driver pgx |
-| `internal/middleware` | Autenticación, permisos, auditoría y headers de seguridad |
-| `internal/nvd` | Cliente de NVD con límite de peticiones y reintentos |
-| `internal/cache` | Valkey: caché, lock distribuido y limitador |
-| `internal/config`, `internal/pkg` | Configuración por entorno, logger, validación de tokens y utilidades |
-| `openapi/` | Contrato OpenAPI 3.1 y Swagger UI, embebidos en el binario |
+| `backend/cmd/api` | `main.go` (solo conecta e instancia las piezas), `routes.go` y `controllers/` |
+| `backend/cmd/migrate` | Migraciones con goose; en Kubernetes corren como initContainer |
+| `backend/services/` | Lógica de negocio; cada service expone una interfaz y su implementación |
+| `backend/internal/repository` | Interfaz del repositorio |
+| `backend/database/postgresql` | Implementación del repositorio y apertura de la conexión sobre `*sql.DB` con el driver pgx |
+| `backend/internal/middleware` | Autenticación, permisos, auditoría y headers de seguridad |
+| `backend/internal/nvd` | Cliente de NVD con límite de peticiones y reintentos |
+| `backend/internal/cache` | Valkey: caché, lock distribuido y limitador |
+| `backend/internal/config`, `backend/internal/pkg` | Configuración por entorno, logger, validación de tokens y utilidades |
+| `backend/openapi/` | Contrato OpenAPI 3.1 y Swagger UI, embebidos en el binario |
 | `deploy/` | `k8s/`, `helm/`, `terraform/`, `falco/` y `kyverno/` |
+| `docs/` | Diseño, decisiones (ADR), seguridad, hallazgos y colección de Postman |
 
 ## Comandos
 
 ```bash
+cd backend
 go build ./...
 go vet ./...
 go test -race -count=1 ./...
 gosec ./...
 govulncheck ./...
+cd ..
 docker compose up -d --build
 helm lint deploy/helm/vuln-tracker
 ```
@@ -38,7 +43,7 @@ helm lint deploy/helm/vuln-tracker
 
 - N capas: controller, service y repository. La lógica de negocio no va en los controllers.
 - Los services dependen de interfaces; las pruebas usan mocks (gomock y go-sqlmock).
-- La conexión a la base de datos se abre en `database/postgresql`, no en `main.go`.
+- La conexión a la base de datos se abre en `backend/database/postgresql`, no en `main.go`.
 - Logs con `log/slog` en JSON. Los valores del usuario van como atributos, nunca concatenados en el mensaje.
 - Sin frameworks de inyección de dependencias ni dependencias que la librería estándar ya cubre.
 - Si Valkey falla, la caché, el lock y el limitador fallan de forma abierta: la API sigue respondiendo.
