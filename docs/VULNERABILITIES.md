@@ -6,14 +6,16 @@ Registro único de los hallazgos de las herramientas de seguridad del pipeline (
 
 Línea base de infraestructura: PR #2, commit `0863fe4`, 2026-12-10. Checkov: **234 checks aprobados y 15 fallidos (94 %)**.
 Primer análisis de código Go: PR #3 (`feat/api-scaffold`), 2026-12-11. govulncheck y gosec detectaron 8 hallazgos, corregidos en el mismo PR antes de llegar a `main`.
+Tablero web (`frontend/`): PR #21, 2026-12-14. npm audit y gitleaks detectaron 3 hallazgos, resueltos en el mismo PR antes de llegar a `main`.
 
 | Herramienta | Hallazgos | Falsos positivos | Verdaderos positivos | Corregidos | Aceptados | Pendientes |
 |---|---|---|---|---|---|---|
 | Checkov (Terraform y Kubernetes) | 15 | 3 | 12 | 0 | 7 | 8 |
-| gitleaks (historial completo) | 0 | — | — | — | — | — |
+| gitleaks (historial completo) | 1 | 1 | 0 | 0 | 0 | 0 |
 | govulncheck (dependencias y librería estándar) | 5 | 0 | 5 | 5 | 0 | 0 |
 | gosec (código Go) | 3 | 0 | 3 | 3 | 0 | 0 |
 | CodeQL (código Go) | 7 | 7 | 0 | 0 | 0 | 0 |
+| npm audit (dependencias del tablero) | 2 | 0 | 2 | 2 | 0 | 0 |
 | Revisión manual | 1 | 0 | 1 | 1 | 0 | 0 |
 | Grype (imagen) | Sin críticas ni altas en la imagen publicada | — | — | — | — | — |
 
@@ -68,6 +70,9 @@ Primer análisis de código Go: PR #3 (`feat/api-scaffold`), 2026-12-11. govulnc
 | VULN-029 | CodeQL | go/log-injection (CWE-117): entrada de log con un valor del usuario | `database/postgresql/findings.go:45` | Media | Falso positivo | Excepción documentada | Mismo caso que VULN-025 | Aceptado |
 | VULN-030 | CodeQL | go/log-injection (CWE-117): entrada de log con un valor del usuario | `internal/middleware/auth.go:51` | Media | Falso positivo | Excepción documentada | Mismo caso que VULN-025 | Aceptado |
 | VULN-031 | CodeQL | go/log-injection (CWE-117): entrada de log con un valor del usuario | `internal/middleware/permission.go:20` | Media | Falso positivo | Excepción documentada | Mismo caso que VULN-025 | Aceptado |
+| VULN-032 | npm audit | Advertencias de severidad alta en `react-router-dom` 6 | `frontend/package.json` | Alta | Verdadero positivo | Corregir | Dependencia directa del tablero con versión corregida disponible | Corregido: `react-router-dom` 7.18.7 (PR #21) |
+| VULN-033 | npm audit | GHSA-67mh-4wv8-2f99: el servidor de desarrollo de esbuild acepta peticiones de cualquier origen | `vite` 5 (`esbuild`) | Media | Verdadero positivo | Corregir | Solo afecta el servidor de desarrollo, no la imagen publicada, que sirve archivos estáticos con nginx | Corregido: `vite` 7.3.8 (PR #21) |
+| VULN-034 | gitleaks | generic-api-key: posible llave en un archivo de configuración | `frontend/.env.example` | — | Falso positivo | Excepción documentada | El valor era el client id de la SPA de Auth0, que es público: la app usa PKCE y no tiene client secret. Aun así, el archivo quedó solo con variables comentadas y el commit se reescribió para que el historial no dispare la regla | Aceptado |
 
 ### Limitaciones de las herramientas
 
