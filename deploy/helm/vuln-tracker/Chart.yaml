@@ -1,0 +1,6 @@
+apiVersion: v2
+name: vuln-tracker
+description: API en Go que resume las vulnerabilidades de NIST NVD por severidad y registra las remediadas por equipo
+type: application
+version: 0.1.0
+appVersion: "0.0.1"

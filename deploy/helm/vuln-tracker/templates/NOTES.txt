@@ -1,0 +1,18 @@
+vuln-tracker {{ .Chart.AppVersion }} instalado en el namespace {{ .Release.Namespace }}.
+
+El chart no crea los Secrets (no se versionan). Si faltan, los pods quedan en CreateContainerConfigError:
+  db-credentials     POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
+  cache-credentials  VALKEY_PASSWORD, auth.conf ("requirepass <contraseña>")
+  api-secrets        NVD_API_KEY (opcional)
+
+Estado:
+  kubectl get pods -n {{ .Release.Namespace }}
+{{- if .Values.ingress.enabled }}
+
+Swagger UI: https://{{ .Values.ingress.domain }}/docs
+{{- else }}
+
+Acceso local:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/api 8088:80
+  Swagger UI: http://localhost:8088/docs
+{{- end }}

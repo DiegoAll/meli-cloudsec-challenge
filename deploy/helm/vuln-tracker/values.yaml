@@ -1,0 +1,66 @@
+# Valores por defecto del chart. Cada ambiente los ajusta con su archivo:
+#   values-minikube.yaml   clúster local
+#   values-gke.yaml        GKE (referencia; el pipeline despliega con deploy/k8s/)
+#
+# El chart no crea el namespace ni los Secrets:
+#   - el namespace se crea con deploy/k8s/00-namespace.yaml (Pod Security Standards "restricted")
+#   - los Secrets no se versionan; se crean con kubectl (ver NOTES.txt)
+
+api:
+  replicas: 2
+  image:
+    repository: us-east1-docker.pkg.dev/PROJECT_ID/vuln-tracker/api
+    # Se despliega por digest (inmutable); el tag solo se usa si digest está vacío.
+    digest: ""
+    tag: ""
+    pullPolicy: IfNotPresent
+  config:
+    LOG_FORMAT: json
+    LOG_LEVEL: info
+    NVD_BASE_URL: https://services.nvd.nist.gov/rest/json/cves/2.0
+    NVD_TIMEOUT: "10"
+    SUMMARY_CACHE_TTL: "3600"
+    # El PostgreSQL del clúster no tiene TLS; la NetworkPolicy solo deja llegar a la API.
+    DB_SSLMODE: disable
+    ALLOWED_TEAMS: websec,obsec,infrasec,datasec,cryptosec,irt,cloudsec,evaluacion
+    AUTH_ISSUER: https://vuln-tracker.us.auth0.com/
+    AUTH_AUDIENCE: https://vuln-tracker.api
+  # Secret con NVD_API_KEY. Es opcional: sin la key la API funciona con menos cupo de NVD.
+  secretName: api-secrets
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  podDisruptionBudget:
+    minAvailable: 1
+
+db:
+  # Fijada por digest (política de imágenes base).
+  image: postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+  pullPolicy: IfNotPresent
+  storage: 5Gi
+  # Secret con POSTGRES_USER, POSTGRES_PASSWORD y POSTGRES_DB.
+  secretName: db-credentials
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+cache:
+  image: us-east1-docker.pkg.dev/PROJECT_ID/vuln-tracker/valkey:9.2
+  pullPolicy: IfNotPresent
+  # Secret con VALKEY_PASSWORD y auth.conf ("requirepass <contraseña>").
+  secretName: cache-credentials
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 128Mi }
+
+networkPolicies:
+  enabled: true
+  # Orígenes que pueden llegar a la API por el puerto 8080. Vacío: ninguno (solo port-forward).
+  apiIngressCIDRs: []
+
+ingress:
+  # Balanceador HTTP(S) de Google (GKE). En minikube se usa kubectl port-forward.
+  enabled: false
+  domain: ""
+  staticIpName: vuln-tracker-ip
+  sslPolicy: vuln-tracker-tls

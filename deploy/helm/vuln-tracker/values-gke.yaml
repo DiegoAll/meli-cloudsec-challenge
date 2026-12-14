@@ -1,0 +1,20 @@
+# GKE: referencia de los valores equivalentes a deploy/k8s/. El pipeline despliega con los manifiestos;
+# este archivo muestra cómo se haría con el chart (image.digest lo entrega el job de publicación).
+api:
+  image:
+    repository: us-east1-docker.pkg.dev/project-2a03a444-1034-4078-a25/vuln-tracker/api
+    digest: ""
+
+cache:
+  image: us-east1-docker.pkg.dev/project-2a03a444-1034-4078-a25/vuln-tracker/valkey:9.2@sha256:591c4733d2b0d79922327cdfdbe6769922ce9ac5d89cc5b768835824a90a1968
+
+networkPolicies:
+  enabled: true
+  # Google Front Ends y health checks del balanceador HTTP(S).
+  apiIngressCIDRs:
+    - 35.191.0.0/16
+    - 130.211.0.0/22
+
+ingress:
+  enabled: true
+  domain: 136-82-193-36.sslip.io

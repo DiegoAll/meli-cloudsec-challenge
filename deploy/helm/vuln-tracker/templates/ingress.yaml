@@ -1,0 +1,50 @@
+{{- if .Values.ingress.enabled }}
+{{- if not .Values.ingress.domain }}
+{{- fail "ingress.domain es obligatorio cuando ingress.enabled es true" }}
+{{- end }}
+# Entrada pública en GKE: balanceador HTTP(S) global de Google con certificado administrado.
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: api-cert
+spec:
+  domains:
+    - {{ .Values.ingress.domain }}
+---
+# Redirección de HTTP a HTTPS y política TLS 1.2+.
+apiVersion: networking.gke.io/v1beta1
+kind: FrontendConfig
+metadata:
+  name: api-frontend
+spec:
+  sslPolicy: {{ .Values.ingress.sslPolicy }}
+  redirectToHttps:
+    enabled: true
+    responseCodeName: MOVED_PERMANENTLY_DEFAULT
+---
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: api-backend
+spec:
+  healthCheck:
+    type: HTTP
+    requestPath: /health/ready
+    port: 8080
+  timeoutSec: 30
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  annotations:
+    kubernetes.io/ingress.class: gce
+    kubernetes.io/ingress.global-static-ip-name: {{ .Values.ingress.staticIpName }}
+    networking.gke.io/managed-certificates: api-cert
+    networking.gke.io/v1beta1.FrontendConfig: api-frontend
+spec:
+  defaultBackend:
+    service:
+      name: api
+      port: { number: 80 }
+{{- end }}
