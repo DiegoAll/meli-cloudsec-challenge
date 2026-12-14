@@ -1,0 +1,50 @@
+# Solo se admiten pods de la API cuya imagen tenga la firma keyless de Cosign emitida para el workflow
+# pipeline.yml de este repositorio desde un tag de versión (v*). Es la misma identidad que exige
+# `cosign verify` en el pipeline: aquí se exige también en el clúster, aunque alguien despliegue por fuera
+# del pipeline (ADR-027).
+#
+# Alcance: solo el namespace vuln-tracker y solo la imagen .../vuln-tracker/api. PostgreSQL y Valkey no
+# los firma este pipeline. El webhook solo recibe pods de ese namespace, así que una falla de Kyverno no
+# afecta al resto del clúster.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-api-image-signature
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 15
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: vuln-tracker
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchImageReferences:
+    - glob: "us-east1-docker.pkg.dev/project-2a03a444-1034-4078-a25/vuln-tracker/api*"
+  validationConfigurations:
+    # El pipeline ya despliega por digest; se exige el digest en lugar de mutar el tag.
+    mutateDigest: false
+    verifyDigest: true
+    required: true
+  # Workload Identity: credenciales de Google sin Secrets (ver deploy/kyverno/values.yaml).
+  credentials:
+    providers:
+      - google
+  attestors:
+    - name: pipeline
+      cosign:
+        keyless:
+          identities:
+            - issuer: "https://token.actions.githubusercontent.com"
+              subjectRegExp: "^https://github\\.com/DiegoAll/meli-cloudsec-challenge/\\.github/workflows/pipeline\\.yml@refs/tags/v.*$"
+        ctlog:
+          url: "https://rekor.sigstore.dev"
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.pipeline])).all(e, e > 0)
+      message: "La imagen de la API no tiene una firma válida del pipeline de vuln-tracker (pipeline.yml desde un tag v*)."
