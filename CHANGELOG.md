@@ -10,7 +10,7 @@ Versión entregada para el reto. No cambia el código respecto a `0.1.0`: comple
 
 - README con el cumplimiento del reto, la arquitectura de software y de despliegue, la metodología de trabajo y los controles de seguridad en Kubernetes.
 - Diagramas de arquitectura de software, de despliegue en GKE y del pipeline DevSecOps.
-- Tablero de postura de seguridad: 31 hallazgos de las herramientas clasificados y con decisión documentada en [VULNERABILITIES.md](VULNERABILITIES.md).
+- Tablero de postura de seguridad: 31 hallazgos de las herramientas clasificados y con decisión documentada en [VULNERABILITIES.md](docs/VULNERABILITIES.md).
 - Diseño, decisiones de arquitectura (ADR-001 a ADR-029), controles de seguridad, uso de IA, costos y evolución.
 
 ## [0.1.0] · 2026-12-14

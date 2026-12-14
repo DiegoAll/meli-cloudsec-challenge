@@ -243,7 +243,7 @@ Las alertas se consultan en Cloud Logging con el filtro `resource.labels.namespa
 | [AI_USAGE.md](docs/AI_USAGE.md) | Uso de asistentes de IA: prompts, propuestas y qué se aceptó o rechazó |
 | [COST.md](docs/COST.md) | Costo estimado de la infraestructura en Google Cloud |
 | [ROADMAP.md](docs/ROADMAP.md) | Cronograma del reto, riesgos y evolución |
-| [CHANGELOG.md](docs/CHANGELOG.md) | Cambios por versión |
+| [CHANGELOG.md](CHANGELOG.md) | Cambios por versión |
 | [deploy/README.md](deploy/README.md) | Cómo desplegar la infraestructura y la aplicación |
 
 </details>

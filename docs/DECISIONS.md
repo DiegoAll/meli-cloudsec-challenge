@@ -337,7 +337,7 @@ El código vive bajo `internal/`. El compilador de Go no permite que otro módul
 
 ## ADR-025 · Trunk-based development y versiones con SemVer
 
-**Decisión.** Ramas cortas por funcionalidad (`feat/`, `fix/`, `ci/`, `docs/`) que se integran a `main` por Pull Request, con Conventional Commits. El pipeline completo de seguridad corre en cada PR. El despliegue solo ocurre con un tag `vMAJOR.MINOR.PATCH` y cada versión queda en [CHANGELOG.md](CHANGELOG.md).
+**Decisión.** Ramas cortas por funcionalidad (`feat/`, `fix/`, `ci/`, `docs/`) que se integran a `main` por Pull Request, con Conventional Commits. El pipeline completo de seguridad corre en cada PR. El despliegue solo ocurre con un tag `vMAJOR.MINOR.PATCH` y cada versión queda en [CHANGELOG.md](../CHANGELOG.md).
 
 **Por qué.** `main` siempre queda desplegable, los cambios son pequeños y revisables, y liberar una versión es una decisión explícita. Las ramas remotas se conservan para mantener la trazabilidad del proyecto.
 

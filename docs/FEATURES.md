@@ -1,6 +1,6 @@
 # Catálogo de requerimientos y funcionalidades
 
-Cada requerimiento tiene un ID estable. La columna **Versión** lo relaciona con la versión de [CHANGELOG.md](CHANGELOG.md) en la que se entregó.
+Cada requerimiento tiene un ID estable. La columna **Versión** lo relaciona con la versión de [CHANGELOG.md](../CHANGELOG.md) en la que se entregó.
 
 > Estados: ✅ Hecho · 🟡 Parcial · 📋 Evolución (documentado, fuera del alcance de esta versión)
 
