@@ -1,0 +1,30 @@
+# Kyverno 1.20 (chart 3.10.0) para vuln-tracker (ADR-027): solo el controlador de admisión, que verifica la firma de la
+# imagen de la API antes de crear el pod. Los demás controladores (background, cleanup y reportes) se
+# apagan porque no se usan y consumirían CPU en nodos que ya comparten espacio con Falco.
+#
+#   helm repo add kyverno https://kyverno.github.io/kyverno/
+#   helm upgrade --install kyverno kyverno/kyverno --version 3.10.0 \
+#     -n kyverno --create-namespace -f deploy/kyverno/values.yaml
+#   kubectl apply -f deploy/kyverno/verify-image-signature.yaml
+
+admissionController:
+  replicas: 1
+  rbac:
+    serviceAccount:
+      # Workload Identity: Kyverno lee las firmas de Artifact Registry como esta cuenta de servicio de
+      # GCP (solo lectura del repositorio), sin llaves. Sale del output kyverno_service_account de Terraform.
+      annotations:
+        iam.gke.io/gcp-service-account: vuln-tracker-kyverno@project-2a03a444-1034-4078-a25.iam.gserviceaccount.com
+  container:
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { memory: 384Mi }
+
+backgroundController:
+  enabled: false
+
+cleanupController:
+  enabled: false
+
+reportsController:
+  enabled: false

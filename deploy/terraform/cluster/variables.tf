@@ -69,9 +69,9 @@ variable "machine_type" {
 }
 
 variable "num_nodes" {
-  description = "Número de nodos"
+  description = "Número de nodos. 4 e2-medium: los DaemonSets de GKE y Falco piden unos 640m de CPU por nodo y Kyverno necesita espacio (ADR-029)"
   type        = number
-  default     = 2
+  default     = 4
 }
 
 variable "spot" {
