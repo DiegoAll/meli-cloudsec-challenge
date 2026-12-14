@@ -3,11 +3,11 @@
 #
 # Credenciales: las de PostgreSQL y Valkey se toman de los Secrets que ya usan esos componentes
 # (db-credentials y cache-credentials), sin duplicarlas. El Secret "api-secrets" solo guarda la
-# API key de NVD; no se versiona y se crea desde la terminal (ver docs/COMMANDS.md). Es opcional:
+# API key de NVD; no se versiona y se crea desde la terminal (ver deploy/README.md). Es opcional:
 # sin la key la API funciona con un cupo menor de consultas a NVD.
 #
 # Migraciones: un initContainer las aplica y termina antes de que arranque la API (solo esquema,
-# sin datos). Con varias réplicas, el candado de goose en PostgreSQL evita que migren a la vez.
+# sin datos). Con varias réplicas, el bloqueo de goose en PostgreSQL evita que migren a la vez.
 apiVersion: v1
 kind: ConfigMap
 metadata:

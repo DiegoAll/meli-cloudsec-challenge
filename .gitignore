@@ -33,3 +33,16 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Notas y archivos personales: no van al repositorio
+docs/COMMANDS.md
+docs/Agentic-Triage-*
+docs/Recurly_*
+docs/assets/auth1.png
+docs/assets/auth2.png
+docs/assets/image.png
+docs/assets/postura-seguridad-tarjeta.png
+docs/assets/arquitectura-despliegue.png
+phi.md
+jerarquia.md
+README copy.md
