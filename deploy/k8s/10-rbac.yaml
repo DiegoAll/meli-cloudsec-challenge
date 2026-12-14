@@ -29,3 +29,13 @@ metadata:
     app.kubernetes.io/name: vuln-tracker
     app.kubernetes.io/component: cache
 automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: web
+  namespace: vuln-tracker
+  labels:
+    app.kubernetes.io/name: vuln-tracker
+    app.kubernetes.io/component: web
+automountServiceAccountToken: false

@@ -35,6 +35,18 @@ spec:
     port: 8080
   timeoutSec: 30
 ---
+# Health check del tablero contra /healthz de nginx.
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: web-backend
+  namespace: vuln-tracker
+spec:
+  healthCheck:
+    type: HTTP
+    requestPath: /healthz
+    port: 8080
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -45,8 +57,30 @@ metadata:
     kubernetes.io/ingress.global-static-ip-name: ${INGRESS_IP_NAME}
     networking.gke.io/managed-certificates: api-cert
     networking.gke.io/v1beta1.FrontendConfig: api-frontend
+# Ruteo por ruta en el mismo dominio: /api, /docs y /health van a la API; el resto al tablero.
 spec:
   defaultBackend:
     service:
-      name: api
+      name: web
       port: { number: 80 }
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port: { number: 80 }
+          - path: /docs
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port: { number: 80 }
+          - path: /health
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port: { number: 80 }

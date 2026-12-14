@@ -1,9 +1,9 @@
-# Solo se admiten pods de la API cuya imagen tenga la firma keyless de Cosign emitida para el workflow
+# Solo se admiten pods de la API y del tablero cuya imagen tenga la firma keyless de Cosign emitida para el workflow
 # pipeline.yml de este repositorio desde un tag de versión (v*). Es la misma identidad que exige
 # `cosign verify` en el pipeline: aquí se exige también en el clúster, aunque alguien despliegue por fuera
 # del pipeline (ADR-027).
 #
-# Alcance: solo el namespace vuln-tracker y solo la imagen .../vuln-tracker/api. PostgreSQL y Valkey no
+# Alcance: solo el namespace vuln-tracker y solo las imágenes .../vuln-tracker/api y .../vuln-tracker/web. PostgreSQL y Valkey no
 # los firma este pipeline. El webhook solo recibe pods de ese namespace, así que una falla de Kyverno no
 # afecta al resto del clúster.
 apiVersion: policies.kyverno.io/v1
@@ -26,6 +26,7 @@ spec:
         resources: ["pods"]
   matchImageReferences:
     - glob: "us-east1-docker.pkg.dev/project-2a03a444-1034-4078-a25/vuln-tracker/api*"
+    - glob: "us-east1-docker.pkg.dev/project-2a03a444-1034-4078-a25/vuln-tracker/web*"
   validationConfigurations:
     # El pipeline ya despliega por digest; se exige el digest en lugar de mutar el tag.
     mutateDigest: false
@@ -47,4 +48,4 @@ spec:
   validations:
     - expression: >-
         images.containers.map(image, verifyImageSignatures(image, [attestors.pipeline])).all(e, e > 0)
-      message: "La imagen de la API no tiene una firma válida del pipeline de vuln-tracker (pipeline.yml desde un tag v*)."
+      message: "La imagen no tiene una firma válida del pipeline de vuln-tracker (pipeline.yml desde un tag v*)."
