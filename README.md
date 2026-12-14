@@ -74,8 +74,6 @@ curl -s -H "Authorization: Bearer $TOKEN" $API/api/v1/vulnerabilities/pending
 
 **Postman:** importar [vuln-tracker.postman_collection.json](docs/postman/vuln-tracker.postman_collection.json), pegar el token en la variable `vuln_tracker_token` de la colección y ejecutar **Run collection**. Recorre los tres endpoints y los controles de seguridad (sin token, CVE inexistente y equipo en el body) con pruebas automáticas.
 
-![Demo de la API](docs/assets/demo.gif)
-
 <br>
 
 <details><summary><code> Contexto </code></summary>
