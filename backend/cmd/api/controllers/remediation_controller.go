@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/DiegoAll/meli-cloudsec-challenge/internal/middleware"
@@ -16,6 +17,11 @@ import (
 
 // Tiempo máximo para registrar una remediación: incluye la consulta del CVE en NVD con reintentos.
 const remediationTimeout = 25 * time.Second
+
+// Tiempo máximo para listar las remediaciones: solo consulta la base de datos.
+const listTimeout = 5 * time.Second
+
+var errInvalidPaginationParams = errors.New("los parámetros limit y offset deben ser números enteros")
 
 type RemediationController struct {
 	service services.RemediationService
@@ -80,6 +86,78 @@ func (rc *RemediationController) RegisterRemediation(w http.ResponseWriter, r *h
 	if err := utils.WriteJSON(w, status, response); err != nil {
 		rc.logger.Error("Error al escribir la respuesta", "error", err)
 	}
+}
+
+// ListRemediations lista las vulnerabilidades remediadas por el equipo del token (FR-006). Acepta
+// ?limit= (50 por defecto, máximo 100) y ?offset=. Un equipo no puede ver las remediaciones de otro:
+// las notas y quién registró cada una son información del equipo.
+func (rc *RemediationController) ListRemediations(w http.ResponseWriter, r *http.Request) {
+	userClaims, ok := middleware.ClaimsFromContext(r.Context())
+	if !ok {
+		rc.writeError(w, errors.New("autenticación requerida"), http.StatusUnauthorized)
+		return
+	}
+	if userClaims.Team == "" {
+		rc.logger.Warn("Token sin equipo asignado", "sub", userClaims.Subject)
+		rc.writeError(w, errors.New("el token no tiene un equipo asignado"), http.StatusForbidden)
+		return
+	}
+
+	limit, offset, err := paginationParams(r)
+	if err != nil {
+		rc.writeError(w, err, http.StatusBadRequest)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), listTimeout)
+	defer cancel()
+
+	list, err := rc.service.ListRemediations(ctx, userClaims.Team, limit, offset)
+	if err != nil {
+		switch {
+		case errors.Is(err, services.ErrTeamNotAllowed):
+			rc.logger.Warn("Equipo del token no permitido", "error", err)
+			rc.writeError(w, errors.New("el equipo del token no está permitido"), http.StatusForbidden)
+		case errors.Is(err, services.ErrInvalidPagination):
+			rc.writeError(w, services.ErrInvalidPagination, http.StatusBadRequest)
+		default:
+			rc.logger.Error("Error al listar las remediaciones", "error", err)
+			rc.writeError(w, err, http.StatusInternalServerError)
+		}
+		return
+	}
+
+	response := utils.JSONResponse{
+		Error:   false,
+		Message: "Vulnerabilidades remediadas por el equipo",
+		Data:    list,
+	}
+	if err := utils.WriteJSON(w, http.StatusOK, response); err != nil {
+		rc.logger.Error("Error al escribir la respuesta", "error", err)
+	}
+}
+
+// paginationParams lee limit y offset de la query. Si no vienen, usa el límite por defecto y 0.
+// Los rangos los valida el servicio.
+func paginationParams(r *http.Request) (int, int, error) {
+	limit, offset := services.DefaultListLimit, 0
+	query := r.URL.Query()
+
+	if value := query.Get("limit"); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil {
+			return 0, 0, errInvalidPaginationParams
+		}
+		limit = parsed
+	}
+	if value := query.Get("offset"); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil {
+			return 0, 0, errInvalidPaginationParams
+		}
+		offset = parsed
+	}
+	return limit, offset, nil
 }
 
 // handleServiceError traduce los errores del servicio a códigos HTTP. Los mensajes de 4xx son

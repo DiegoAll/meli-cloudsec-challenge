@@ -133,6 +133,48 @@ func (r *FindingsPostgresRepository) CountRemediatedBySeverity(ctx context.Conte
 	return counts, nil
 }
 
+// ListRemediatedByTeam lista los hallazgos remediados de un equipo, del más reciente al más antiguo, y
+// retorna además cuántos tiene en total para paginar. El orden por id desempata las remediaciones con
+// la misma fecha, así una página no repite ni salta registros.
+func (r *FindingsPostgresRepository) ListRemediatedByTeam(ctx context.Context, team string, limit, offset int) ([]*models.Finding, int, error) {
+	countQuery := `SELECT COUNT(*) FROM findings WHERE team = $1 AND status = 'REMEDIATED'`
+
+	var total int
+	if err := r.db.QueryRowContext(ctx, countQuery, team).Scan(&total); err != nil {
+		r.logger.Error("Error al contar las remediaciones del equipo", "error", err)
+		return nil, 0, fmt.Errorf("error al contar las remediaciones: %w", err)
+	}
+	if total == 0 {
+		return []*models.Finding{}, 0, nil
+	}
+
+	query := `SELECT id::text, cve_id, team, severity, status, source, notes, created_by, remediated_by, remediated_at, created_at, updated_at
+		FROM findings WHERE team = $1 AND status = 'REMEDIATED'
+		ORDER BY remediated_at DESC, id LIMIT $2 OFFSET $3`
+
+	rows, err := r.db.QueryContext(ctx, query, team, limit, offset)
+	if err != nil {
+		r.logger.Error("Error al listar las remediaciones del equipo", "error", err)
+		return nil, 0, fmt.Errorf("error al listar las remediaciones: %w", err)
+	}
+	defer rows.Close()
+
+	findings := []*models.Finding{}
+	for rows.Next() {
+		finding := &models.Finding{}
+		if err := rows.Scan(&finding.ID, &finding.CVEID, &finding.Team, &finding.Severity, &finding.Status, &finding.Source,
+			&finding.Notes, &finding.CreatedBy, &finding.RemediatedBy, &finding.RemediatedAt, &finding.CreatedAt, &finding.UpdatedAt); err != nil {
+			return nil, 0, fmt.Errorf("error al leer la remediación: %w", err)
+		}
+		toUTC(finding)
+		findings = append(findings, finding)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("error al recorrer las remediaciones: %w", err)
+	}
+	return findings, total, nil
+}
+
 // PostgresChecker implementa controllers.HealthChecker para el readiness probe.
 type PostgresChecker struct {
 	db *sql.DB

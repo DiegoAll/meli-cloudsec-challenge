@@ -13,6 +13,7 @@ type FindingsRepository interface {
 	InsertFinding(ctx context.Context, finding *models.Finding) error
 	MarkFindingAsRemediated(ctx context.Context, finding *models.Finding) error
 	CountRemediatedBySeverity(ctx context.Context, team string) (map[string]int, error)
+	ListRemediatedByTeam(ctx context.Context, team string, limit, offset int) ([]*models.Finding, int, error)
 }
 
 // FindingsRepo guarda la implementación activa. Se asigna en main.go con SetFindingsRepository;
@@ -42,4 +43,9 @@ func MarkFindingAsRemediated(ctx context.Context, finding *models.Finding) error
 // CountRemediatedBySeverity llama al método de la implementación activa.
 func CountRemediatedBySeverity(ctx context.Context, team string) (map[string]int, error) {
 	return FindingsRepo.CountRemediatedBySeverity(ctx, team)
+}
+
+// ListRemediatedByTeam llama al método de la implementación activa.
+func ListRemediatedByTeam(ctx context.Context, team string, limit, offset int) ([]*models.Finding, int, error) {
+	return FindingsRepo.ListRemediatedByTeam(ctx, team, limit, offset)
 }

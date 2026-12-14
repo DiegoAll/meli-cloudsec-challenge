@@ -31,3 +31,12 @@ type RemediationPayload struct {
 	CVEID string  `json:"cve_id"`
 	Notes *string `json:"notes,omitempty"`
 }
+
+// RemediationList es la respuesta del listado de remediaciones de un equipo (FR-006). Total es la
+// cantidad de remediaciones del equipo, para que el cliente pagine con limit y offset.
+type RemediationList struct {
+	Items  []*Finding `json:"items"`
+	Total  int        `json:"total"`
+	Limit  int        `json:"limit"`
+	Offset int        `json:"offset"`
+}

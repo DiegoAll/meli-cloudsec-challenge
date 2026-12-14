@@ -42,11 +42,12 @@ func (app *application) routes() http.Handler {
 		// Todas las rutas de la API exigen un access token válido de Auth0
 		r.Use(app.middleware.AuthTokenMiddleware)
 
-		// Lectura: endpoints 1 y 3
+		// Lectura: endpoints 1 y 3, y el listado de remediaciones del equipo (FR-006)
 		r.Group(func(r chi.Router) {
 			r.Use(app.middleware.RequirePermission(permissionReadVulnerabilities))
 			r.Get("/vulnerabilities/summary", app.vulnerabilityController.GetSummary)
 			r.Get("/vulnerabilities/pending", app.pendingController.GetPending)
+			r.Get("/vulnerabilities/remediated", app.remediationController.ListRemediations)
 		})
 
 		// Escritura: endpoint 2
@@ -59,6 +60,7 @@ func (app *application) routes() http.Handler {
 		//
 		// r.With(app.middleware.RequirePermission(permissionReadVulnerabilities)).Get("/vulnerabilities/summary", app.vulnerabilityController.GetSummary)
 		// r.With(app.middleware.RequirePermission(permissionReadVulnerabilities)).Get("/vulnerabilities/pending", app.pendingController.GetPending)
+		// r.With(app.middleware.RequirePermission(permissionReadVulnerabilities)).Get("/vulnerabilities/remediated", app.remediationController.ListRemediations)
 		// r.With(app.middleware.RequirePermission(permissionWriteRemediations)).Post("/vulnerabilities/remediated", app.remediationController.RegisterRemediation)
 	})
 
