@@ -1,5 +1,6 @@
 # Modelo de red: todo denegado por defecto y se abre solo lo necesario.
 #
+#   Balanceador de Google ──▶ web:8080 (tablero, sin salida)
 #   Balanceador de Google ──▶ api:8080 ──▶ db:5432
 #                              ├──▶ cache:6379 (Valkey)
 #                              └──▶ Internet:443 (API de NIST NVD)
@@ -136,3 +137,21 @@ spec:
               app.kubernetes.io/component: api
       ports:
         - { protocol: TCP, port: 6379 }
+---
+# 7. web: entrada solo desde el balanceador. Sin regla de egress: solo sirve archivos estáticos.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-ingress-from-lb
+  namespace: vuln-tracker
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: web
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: { cidr: 35.191.0.0/16 }
+        - ipBlock: { cidr: 130.211.0.0/22 }
+      ports:
+        - { protocol: TCP, port: 8080 }
