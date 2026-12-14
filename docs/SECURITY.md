@@ -167,6 +167,48 @@ El stack de Kubernetes de referencia (Mercado Libre) usa Gatekeeper. Se evaluó 
 | TLS | Terminado en el balanceador con certificado administrado, redirección de HTTP a HTTPS y política TLS 1.2+ | ✅ |
 | Rate limiting por cliente | Respuesta `429` con `Retry-After` (Valkey) y por IP en el borde (Cloud Armor) | 📋 |
 
+### Equipo y permisos en el access token
+
+Una Action de Auth0 decide qué equipo y qué permisos lleva cada token (ADR-009 y ADR-024). Estos son dos tokens reales del 14 de diciembre, con el identificador de Google recortado:
+
+**Usuario con equipo asignado** (un administrador fijó `app_metadata.team` en Auth0):
+
+```json
+{
+  "https://vuln-tracker/team": "cloudsec",
+  "iss": "https://vuln-tracker.us.auth0.com/",
+  "sub": "google-oauth2|1103…",
+  "aud": "https://vuln-tracker.api",
+  "scope": "read:vulnerabilities write:remediations",
+  "client_id": "5wc0Ie5hOPvZxEiQ2oYX9piJDUIM1kVn",
+  "permissions": ["read:vulnerabilities", "write:remediations"]
+}
+```
+
+**Evaluador con una cuenta de Google personal** (modo evaluación activo):
+
+```json
+{
+  "https://vuln-tracker/team": "evaluacion",
+  "iss": "https://vuln-tracker.us.auth0.com/",
+  "sub": "google-oauth2|1096…",
+  "aud": "https://vuln-tracker.api",
+  "scope": "read:vulnerabilities write:remediations",
+  "client_id": "5wc0Ie5hOPvZxEiQ2oYX9piJDUIM1kVn",
+  "permissions": []
+}
+```
+
+| | Usuario con equipo asignado | Evaluador |
+|---|---|---|
+| Equipo (`https://vuln-tracker/team`) | El de `app_metadata.team`, que solo un administrador puede cambiar | `evaluacion`, fijo: queda aislado de los equipos reales |
+| `permissions` | Los de su rol en Auth0 (RBAC): `viewer` solo lee; `remediator` lee y registra | Vacío: no tiene rol asignado |
+| `scope` | Los permisos pedidos al iniciar sesión | La Action agrega `read:vulnerabilities` y `write:remediations` |
+| Quién lo habilita | Un administrador, usuario por usuario | El secreto `EVALUATION_MODE=true` de la Action; en producción va en `false` |
+| Si no cumple ninguna regla | — | La Action niega el acceso y no se emite token |
+
+La API acepta el permiso si viene en `permissions` o en `scope`, y en los dos casos exige además firma, emisor, audiencia y vigencia válidos. El equipo siempre sale del token: un `team` en el body se rechaza con 400. Por eso lo que registra un evaluador no se mezcla con el riesgo pendiente de `cloudsec` ni de ningún otro equipo.
+
 ### OWASP API Security Top 10 (2023)
 
 | Riesgo | Control en vuln-tracker | Estado |

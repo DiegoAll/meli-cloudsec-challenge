@@ -1,0 +1,258 @@
+{
+  "info": {
+    "name": "vuln-tracker",
+    "description": "Flujo completo de la API: los tres endpoints del reto y los controles de seguridad, con pruebas automáticas. Pegar un access token en la variable vuln_tracker_token de la colección (sin seleccionar un environment que tenga otra variable con el mismo nombre) (se obtiene en Swagger UI después de Authorize) y ejecutar Run collection. Para local, cambiar baseUrl a http://localhost:8088.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{vuln_tracker_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://136-82-193-36.sslip.io"
+    },
+    {
+      "key": "vuln_tracker_token",
+      "value": ""
+    },
+    {
+      "key": "criticalTotal",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Sin token: se rechaza",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/vulnerabilities/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vulnerabilities",
+            "summary"
+          ]
+        },
+        "description": "Toda ruta de /api/v1 exige un access token de Auth0.",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"401 sin access token\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Total de vulnerabilidades por severidad (endpoint 1)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/vulnerabilities/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vulnerabilities",
+            "summary"
+          ]
+        },
+        "description": ""
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test(\"trae los conteos por severidad\", () => pm.expect(d.by_severity).to.include.keys(\"CRITICAL\", \"HIGH\", \"MEDIUM\", \"LOW\", \"UNKNOWN\"));",
+              "pm.collectionVariables.set(\"criticalTotal\", d.by_severity.CRITICAL);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Registrar Log4j como corregido (endpoint 2)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/vulnerabilities/remediated",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vulnerabilities",
+            "remediated"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"cve_id\": \"CVE-2021-44228\",\n  \"notes\": \"Log4j actualizado a 2.17.1\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"201 la primera vez, 200 si ya estaba registrado\", () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+              "const d = pm.response.json().data;",
+              "pm.test(\"el equipo sale del token, no del body\", () => pm.expect(d.team).to.be.a(\"string\").and.not.empty);",
+              "pm.test(\"severidad tomada de NVD\", () => pm.expect(d.severity).to.eql(\"CRITICAL\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Riesgo pendiente del equipo (endpoint 3)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/vulnerabilities/pending",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vulnerabilities",
+            "pending"
+          ]
+        },
+        "description": "Sin ?team= resta las corregidas de todos los equipos; con ?team=<equipo> solo las de ese equipo."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test(\"resta las críticas corregidas\", () => pm.expect(d.remediated.CRITICAL).to.be.at.least(1));",
+              "pm.test(\"pendientes = total - corregidas\", () => pm.expect(d.by_severity.CRITICAL).to.eql(Number(pm.collectionVariables.get(\"criticalTotal\")) - d.remediated.CRITICAL));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. CVE que no existe en NVD",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/vulnerabilities/remediated",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vulnerabilities",
+            "remediated"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"cve_id\": \"CVE-1999-99999999\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"404\", () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Intentar registrar a nombre de otro equipo",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/vulnerabilities/remediated",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vulnerabilities",
+            "remediated"
+          ]
+        },
+        "description": "OWASP API1 y API3: nadie registra correcciones a nombre de otro equipo.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"cve_id\": \"CVE-2021-44228\",\n  \"team\": \"websec\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"400: el campo team no se acepta en el body\", () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

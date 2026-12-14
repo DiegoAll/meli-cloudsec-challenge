@@ -8,8 +8,13 @@ Construido con **Security by Design**:
 ![Cloud Security Architecture](https://img.shields.io/badge/Cloud_Security_Architecture-1f6feb?style=flat-square)
 ![AuthN / AuthZ](https://img.shields.io/badge/AuthN_%2F_AuthZ-1f6feb?style=flat-square)
 ![Supply Chain Security](https://img.shields.io/badge/Supply_Chain_Security-1f6feb?style=flat-square)
+![Policy as Code](https://img.shields.io/badge/Policy_as_Code-1f6feb?style=flat-square)
+![Runtime Security](https://img.shields.io/badge/Runtime_Security-1f6feb?style=flat-square)
 ![Zero Trust](https://img.shields.io/badge/Zero_Trust-1f6feb?style=flat-square)
 ![Defense in Depth](https://img.shields.io/badge/Defense_in_Depth-1f6feb?style=flat-square)
+
+
+<img src="docs/assets/postura-seguridad.png" alt="Reporte de seguridad del proyecto" width="1100">
 
 Microservicio en Go que, a partir de la base de datos NVD de NIST, ayuda a cada equipo a medir su riesgo frente a las vulnerabilidades conocidas. Tiene tres capacidades:
 
@@ -19,22 +24,27 @@ Microservicio en Go que, a partir de la base de datos NVD de NIST, ayuda a cada 
 
 Se despliega en GKE con infraestructura como código (Terraform) y con controles de seguridad en todo el ciclo de vida, desde el código hasta el runtime.
 
+- **Desarrollo seguro:** guías de Secure Code Warrior como referencia, SAST con gosec y CodeQL, y validación de entrada en cada endpoint.
 - **Pipeline DevSecOps con GitHub Actions:** análisis del código, de las dependencias, de la IaC y de los Dockerfiles en cada PR; SBOM, escaneo de la imagen y firma con cosign en cada versión.
 - **Contenedores endurecidos:** builds multietapa, imagen distroless sin root y bases fijadas por digest.
 - **Kubernetes seguro:** NetworkPolicies con denegación por defecto, Pod Security Standards (restricted) y RBAC de mínimo privilegio.
-- **Autenticación y autorización:** OAuth 2.0 con Auth0 y permisos por rol en el token.
-- **Desarrollo seguro:** Buenas practicas de seguridad alineadas con las guidelines de Secure Code Warrior y OWASP (decidir).
-- **Seguridad en runtime:** Falco con driver eBPF y alertas en Cloud Logging.
+- **Control de admisión:** Kyverno solo deja crear pods de la API con una imagen firmada por el pipeline.
+- **Autenticación y autorización:** OAuth 2.0 con Auth0, permisos por rol y equipo tomados del token.
+- **Seguridad en runtime:** Falco con reglas de la comunidad y personalizadas [custom], con alertas en Cloud Logging.
 
-### Contexto
 
-Para este reto intenté emular el ecosistema de Mercado Libre: un pipeline CI/CD con las mismas herramientas de seguridad de Fury, montado en GitHub Actions por agilidad y para sumar CodeQL a gosec; un clúster desplegado con Terraform, como se haría con la capa interna de IaC; y controles que conocí allá, como Checkov y Falco, este último con reglas propias para detectar comportamientos maliciosos. La trazabilidad completa está en el historial de Git y en los PRs.
 
-![Postura de seguridad del proyecto](docs/assets/postura-seguridad.png)
+## Inicio rápido
 
-### Inicio rápido
+### En GKE: 
+Sin instalar nada: **<https://136-82-193-36.sslip.io/docs>**
 
-**Requisitos:** Docker con Docker Compose y una cuenta de Google para iniciar sesión.
+1. **Authorize:** iniciar sesión con una cuenta de Google. Durante la evaluación, cualquier cuenta verificada entra como el equipo `evaluacion` ([modo evaluación](docs/DECISIONS.md#adr-024--modo-evaluación-en-auth0-para-revisores-externos)).
+2. **Try it out** en los tres endpoints: total por severidad, registrar un CVE corregido y ver el riesgo pendiente.
+
+### En local 
+
+Con Docker y Docker Compose:
 
 ```bash
 git clone https://github.com/DiegoAll/meli-cloudsec-challenge.git
@@ -49,12 +59,33 @@ Compose levanta PostgreSQL, Valkey, las migraciones y la API, en ese orden. En l
 2. **Authorize**: iniciar sesión con Google y aceptar los permisos.
 3. Probar los endpoints con **Try it out**.
 
-También está desplegada en GKE: <https://136-82-193-36.sslip.io/docs>
+### Con curl o Postman
+
+La API solo acepta access tokens de Auth0. Después de **Authorize** en Swagger, al ejecutar cualquier endpoint Swagger muestra el `curl` con el header `Authorization: Bearer …`; de ahí se copia el token.
+
+```bash
+export API=https://136-82-193-36.sslip.io        # en local: http://localhost:8088
+export TOKEN=<access token copiado de Swagger>
+
+curl -s -H "Authorization: Bearer $TOKEN" $API/api/v1/vulnerabilities/summary
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"cve_id":"CVE-2021-44228","notes":"Log4j actualizado a 2.17.1"}' $API/api/v1/vulnerabilities/remediated
+curl -s -H "Authorization: Bearer $TOKEN" $API/api/v1/vulnerabilities/pending
+```
+
+**Postman:** importar [vuln-tracker.postman_collection.json](docs/postman/vuln-tracker.postman_collection.json), pegar el token en la variable `vuln_tracker_token` de la colección y ejecutar **Run collection**. Recorre los tres endpoints y los controles de seguridad (sin token, CVE inexistente y equipo en el body) con pruebas automáticas.
 
 ![Demo de la API](docs/assets/demo.gif)
 
 <br>
 
+<details><summary><code> Contexto </code></summary>
+
+##
+Para este reto intenté emular el ecosistema de Mercado Libre: un pipeline CI/CD con las mismas herramientas de seguridad de Fury, montado en GitHub Actions por agilidad y para sumar CodeQL a gosec; un clúster desplegado con Terraform, como se haría con la capa interna de IaC; y controles que conocí allá, como Checkov y Falco, este último con reglas propias para detectar comportamientos maliciosos. La trazabilidad completa está en el historial de Git y en los PRs.
+
+</details>
+
+-----------------------------------------------------------
 <details><summary><code> Cumplimiento del reto </code></summary>
 
 ##
@@ -192,7 +223,6 @@ Y en un despliegue real: el tag `v0.1.0` publicó y firmó una imagen nueva, y K
 verifying cosign image signature  attestor=pipeline
   image=.../vuln-tracker/api@sha256:4128bad133828b9f5015afef51f365d28818108a87e2ab0a0e2ccae9a7bc518d
 ```
-
 
 ### Falco: reglas de la comunidad y personalizadas [custom]
 
